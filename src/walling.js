@@ -21,6 +21,11 @@
 // finished, copes and all, then two that step down to the footings, their piles lying by them: a wall somebody is in the middle of.
 // Those are the garden's own; anything this browser has saved for the same stints takes their place.
 //
+// Standing wall is bedded in, and comes down the way it went up. The stones of a finished stint (B, twice, opens one again), and those
+// the garden's wall came with, are fixed bodies ("fast": their entries carry { f: 1 }) for as long as something rests on them. A fast
+// stone lifts when nothing does: copes first, then the top course, and so on down; lifting it makes it an ordinary loose stone, and
+// the hearting that leaned on it comes loose with it. So nothing slumps as a wall is opened, and nothing can be pulled from under.
+//
 // Glue, for free builds (as Tears of the Kingdom's Ultrahand has it): press a piece against others and J welds it to everything it
 // touches, a fixed joint at each seam, marked by a green blob. Glued pieces move as one: lift any of them and the whole assembly comes
 // too, weightless in the suit's beam while it is held. Shift+J unglues the piece you hold or look at. A dry stone wall takes no glue.
@@ -310,6 +315,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
 
   // ---------------------------------------------------------------- the stint in hand
   let RAPIER = null, Physics = null, physFail = '';
+  let takeDown = { id: -1, t: 0 };
   let lifts = 0, sets = 0, pours = 0, turns = 0;   // counted for whoever is teaching (sphere.js)
   let uhD = 3, glueTo = null, glueN = 0; const shake = { sign: 0, at: [] };   // free builds, as Ultrahand: how far out the piece is held; the piece it would stick to
   let held = null, hover = null, placing = false, placeT = 0, placeY = 0, placeXZ = null, landing = null, ghosted = false, press = false, effort = 0, effortRaw = 0, confirmT = -9, notesAt = 0;
@@ -369,15 +375,16 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     if (A) pause();
     if (A && A.s === s) return true;                      // (begun twice while the physics loaded)
     const mir = mirrors.get(s.id);                         // somebody is at work here already: carry on from how it stands for them
-    const saved = mir ? mirrorRecord(mir) : s.free ? (s.stones && s.stones.length ? s : null) : pausedAt(s.id), type = saved ? saved.type : (stoneType || store.stone);
+    const reopen = !mir && !s.free && !pausedAt(s.id) ? doneAt(s.id) : null;   // a finished stint, opened again
+    const saved = mir ? mirrorRecord(mir) : s.free ? (s.stones && s.stones.length ? s : null) : (pausedAt(s.id) || reopen), type = saved ? saved.type : (stoneType || store.stone);
     if (mir) closeMirror(s.id);
     const rec = built.get(s.id); if (rec) { rec.dead = true; root.remove(rec.group); rec.group.traverse(o => o.geometry && o.geometry.dispose()); built.delete(s.id); }
     const group = frameOf(s); root.add(group); group.add(ring);
     const physics = new Physics(), gr = groundFor(group); physics.addHeightfield(gr.Hf, gr.N, gr.N, gr.SIZE, gr.SIZE);
     const spec = s.free ? null : new WallSpec({ length: s.L, base: BASE, top: TOP, height: HEIGHT, heightFn: () => 0 });
     const guides = s.free ? null : new Guides(group, spec, {});
-    A = { s, group, inv: new THREE.Matrix4().copy(group.matrixWorld).invert(), physics, spec, guides, stones: [], glue: [], byUid: new Map(), sent: new Map(), actT: nowT, type, queue: [], seedNext: 0, notes: null, heaps: s.free ? [[0, -2.6]] : [[0, 4]], t0: performance.now() };
-    const restore = list => list.map(([ci, seed, x, y, z, qx, qy, qz, qw, src], gi) => [CLS[ci], seed, x, z, 0, { y, q: new THREE.Quaternion(qx, qy, qz, qw), src, gi }]);
+    A = { s, group, inv: new THREE.Matrix4().copy(group.matrixWorld).invert(), physics, spec, guides, stones: [], glue: [], byUid: new Map(), sent: new Map(), actT: nowT, type, queue: [], seedNext: 0, notes: null, heaps: s.free ? [[0, -2.6]] : [[0, 4]], t0: performance.now(), reopened: !!reopen, dirty: false, sweep: 0 };
+    const restore = list => list.map(([ci, seed, x, y, z, qx, qy, qz, qw, src], gi) => [CLS[ci], seed, x, z, 0, { y, q: new THREE.Quaternion(qx, qy, qz, qw), src: reopen ? { ...(src || {}), f: 1 } : src && typeof src === 'object' ? { ...src } : src, gi }]);
     if (saved) {
       A.queue = restore(saved.stones); A.seedNext = saved.seedNext || 9e5; if (!s.free) delete store.paused[s.id];
       for (const e of saved.stones) A.sent.set(uidOf(e), e.slice(2, 9));   // the room has these as they lie: only what changes is sent
@@ -393,12 +400,18 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     A.total = Math.max(1, A.queue.length); s.state = 'active'; drawMarkers(); blockFree(); onChange();
     netSend({ b: 'open', s: s.id, site: siteInfo(s), type });
     if (s.free) hint(saved ? 'back at your free build · lift from the heaps, the junk, or N for a pile of stone' : 'a free build, here · point at any stone in a heap or the junk and click to lift it · N brings a pile of stone · P puts it away', 7000);
+    else if (reopen) hint(`stint ${s.id + 1}, opened again · it is bedded in: lift what has nothing resting on it, copes first · P puts it away, Enter twice finishes it as it then stands`, 9000);
     else hint(`stint ${s.id + 1} of ${stints.length} · ${STONE_TYPES[type].name} · your suit is bringing stone from the heaps`, 6000);
     return true;
   }
   /** B: the stint you stand at, or the free build you stand in, or a new free build where you stand (facing yaw). */
   async function begin(px, pz, yaw) {
-    const st = nearest(px, pz); if (st) return start(st);
+    const st = nearest(px, pz, ['todo', 'paused', 'remote', 'done']);
+    if (st && st.state === 'done') {   // a finished stint opens again, to be taken down (or mended): asked twice, as finishing is
+      if (takeDown.id !== st.id || nowT - takeDown.t > 7) { takeDown = { id: st.id, t: nowT }; hint('this stint is finished · B again to open it: it comes down from the top, copes first', 7000); return false; }
+      takeDown = { id: -1, t: 0 }; return start(st);
+    }
+    if (st) return start(st);
     let f = null, fd = 1e9; for (const s of freeSites) { const d = Math.hypot(s.x - px, s.z - pz); if (d < fd && d < 9) { fd = d; f = s; } }
     if (!f) {
       if (Math.hypot(px, pz - 12) > 90) { hint('too near the edge of the land to build', 4000); return false; }
@@ -433,7 +446,12 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
       if (at(s.id).size && freeSites.includes(s)) ensureMirror(s, type);   // others are still at it
       blockFree(); drawMarkers(); onChange(); return;
     }
-    store.paused[s.id] = { type, stones: list, seedNext: A.seedNext }; persist();
+    if (A.reopened && !A.dirty) {   // opened and nothing moved: it is as finished as it was
+      const d = doneAt(s.id), own = store.done[s.id];
+      netSend(own ? { b: 'rec', s: s.id, state: 'done', rec: own } : { b: 'rec', s: s.id, state: 'gone' });   // (the garden's own wall is never sent: 'gone' puts back what each garden comes with)
+      dispose(); s.state = 'done'; showBuilt(s, d.type, d.stones); if (at(s.id).size) ensureMirror(s, type); drawMarkers(); onChange(); return;
+    }
+    delete store.done[s.id]; store.paused[s.id] = { type, stones: list, seedNext: A.seedNext }; persist();
     netSend({ b: 'rec', s: s.id, state: 'paused', rec: store.paused[s.id] });
     dispose(); s.state = 'paused'; showBuilt(s, type, list); if (at(s.id).size) ensureMirror(s, type); drawMarkers(); onChange();
   }
@@ -593,8 +611,40 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     const st = pluck(x); if (st) { setHover(null); pick(st); }
     return true;
   }
+  // ---- bedded-in stone (see the head of this file)
+  const _hq = new THREE.Quaternion(), _hv = new THREE.Vector3();
+  function spanY(st) {   // how low and how high it reaches, as it lies
+    const t = st.body.translation(), hp = st.hullPoints; if (!hp) return [t.y - 0.05, t.y + 0.05];
+    const r = st.body.rotation(); _hq.set(r.x, r.y, r.z, r.w); let lo = 1e9, hi = -1e9;
+    for (let i = 0; i < hp.length; i += 3) { const y = _hv.set(hp[i], hp[i + 1], hp[i + 2]).applyQuaternion(_hq).y; if (y < lo) lo = y; if (y > hi) hi = y; }
+    return [t.y + lo, t.y + hi];
+  }
+  /** The stone (not hearting) resting on st, if any: one that st, raised a hand's breadth, would run into, and that sits above its middle. */
+  function coveredBy(st) {
+    const t = st.body.translation(), r = st.body.rotation(), [lo, hi] = spanY(st), mid = (lo + hi) / 2; let on = null;
+    A.physics.world.intersectionsWithShape({ x: t.x, y: t.y + 0.05, z: t.z }, r, st.collider.shape, c => {
+      const o = A.physics.bodies.get(c.handle); if (!o || !o.body || o === st || o === held || o.cls === 'hearting' || o.cls === 'pinning') return true;
+      if (spanY(o)[0] > mid - 0.01) { on = o; return false; }
+      return true;
+    }, undefined, undefined, st.collider);
+    return on;
+  }
+  /** No longer bedded in: an ordinary stone. With `spill`, the fast hearting that leaned on it comes loose too. */
+  function loosen(st, spill) {
+    if (!st.fast) return; const [lo, hi] = spill ? spanY(st) : [0, 0], t = st.body.translation();
+    st.fast = false; st.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    if (st.src) { delete st.src.f; if (!Object.keys(st.src).length) st.src = undefined; }
+    if (spill) for (const o of A.stones) { if (!o.fast || (o.cls !== 'hearting' && o.cls !== 'pinning')) continue; const p = o.body.translation(); if (Math.hypot(p.x - t.x, p.z - t.z) < 0.42 && p.y > lo - 0.03 && p.y < hi + 0.3) loosen(o, false); }
+  }
+  /** A few fast hearting stones a frame: one with nothing under it any more comes loose (and falls). */
+  function sweepFast() {
+    const n = A.stones.length; if (!n) return;
+    for (let k = 0; k < 30; k++) { const o = A.stones[A.sweep++ % n]; if (!o.fast || (o.cls !== 'hearting' && o.cls !== 'pinning') || !o.collider) continue;
+      const t = o.body.translation(); if (!A.physics.world.castShape(t, o.body.rotation(), { x: 0, y: -1, z: 0 }, o.collider.shape, 0, 0.05, true, undefined, undefined, o.collider, o.body)) loosen(o, false); }
+  }
   function pick(st) {
-    if (st.fast) { hint('that one was in the wall before you came: it is bedded in · build on it', 3500); return; }
+    if (st.fast) { if (coveredBy(st)) { hint('something is resting on that one · a wall comes down from the top', 3500); return; } loosen(st, true); }
+    if (A) A.dirty = true;
     undo.push(snapshot(A.stones)); if (undo.length > 20) undo.shift(); act();
     held = st; placing = false; effort = 0; ghosted = false; press = false; shake.at.length = 0; glueTo = null;
     { const { o } = ray(), t = st.body.translation(); uhD = clamp(Math.hypot(t.x - o.x, t.y - o.y, t.z - o.z), 1.4, UH_FAR); }
@@ -752,7 +802,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   function ensureMirror(s, type) {
     let mir = mirrors.get(s.id); if (mir) return mir;
     const old = built.get(s.id); if (old) { kill(old); built.delete(s.id); }
-    const saved = s.free ? (s.stones && s.stones.length ? s : null) : pausedAt(s.id);
+    const saved = s.free ? (s.stones && s.stones.length ? s : null) : (pausedAt(s.id) || doneAt(s.id));
     mir = { s, group: frameOf(s), type: (saved && saved.type) || (STONE_TYPES[type] ? type : store.stone), byUid: new Map(), todo: [], glue: [], seedNext: (saved && saved.seedNext) || 0 };
     root.add(mir.group); mirrors.set(s.id, mir);
     if (saved) { for (const e of saved.stones) mirrorPut(mir, e); for (const g of saved.glue || []) { const a = saved.stones[g[0]], b = saved.stones[g[1]]; if (a && b) mirrorGlue(mir, uidOf(a), uidOf(b), [g[2], g[3], g[4]]); } }
@@ -855,13 +905,13 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
         const qi = A.queue.findIndex(q => (q[5] && q[5].src ? uidOf([0, q[1], 0, 0, 0, 0, 0, 0, 0, q[5].src]) : 's' + q[1]) === uid); if (qi >= 0) A.queue.splice(qi, 1);   // (it was on its way here too)
         st = addStone(CLS[e[0]], e[1], e[2], e[4], 0, { y: e[3], q: new THREE.Quaternion(e[5], e[6], e[7], e[8]), src: e[9] && typeof e[9] === 'object' ? e[9] : undefined });
         if (!st) continue;
-      } else if (st !== held) teleport(st, e.slice(2, 9));
+      } else if (st !== held) { loosen(st, false); teleport(st, e.slice(2, 9)); }
       A.sent.set(uid, e.slice(2, 9));
     }
     for (const u of Array.isArray(m.upd) ? m.upd : []) {
       if (!Array.isArray(u) || u.length < 8 || !u.slice(1, 8).every(v => typeof v === 'number' && isFinite(v))) continue;
       const st = A.byUid.get(u[0]); if (!st || st === held) continue;
-      teleport(st, u.slice(1, 8)); A.sent.set(u[0], u.slice(1, 8));
+      loosen(st, false); teleport(st, u.slice(1, 8)); A.sent.set(u[0], u.slice(1, 8));
     }
     if (+m.sn > A.seedNext) A.seedNext = +m.sn;
   }
@@ -997,6 +1047,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     A.physics.step(dt, h => steer(h));
     netTick();
     for (const st of A.stones) { if (st !== held && st.body.isSleeping()) continue; const p = st.body.translation(), r = st.body.rotation(); st.mesh.position.set(p.x, p.y, p.z); st.mesh.quaternion.set(r.x, r.y, r.z, r.w); if (p.y < -3) { st.body.setTranslation({ x: 0, y: 0.5, z: 3 }, true); st.body.setLinvel({ x: 0, y: 0, z: 0 }, true); } }
+    sweepFast();
     if (held) carry(dt);
     else {
       const hit = cast(null), { o } = ray(), dist = hit && !hit.air ? hit.point.distanceTo(o) : REACH, x = pickExt(Math.min(REACH, dist));
@@ -1054,7 +1105,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     return false;
   }
   function moreStone() {
-    if (!A || A.queue.length) return; act(); const s = A.s, rng = mulberry(A.seedNext), half = s.L / 2;
+    if (!A || A.queue.length) return; act(); A.dirty = true; const s = A.s, rng = mulberry(A.seedNext), half = s.L / 2;
     if (s.free) {   // in front of where the site was begun: builders in a row, a few big ones, a heap of hearting
       for (let i = 0; i < 12; i++) A.queue.push(['builder', A.seedNext++, -2 + (i % 6) * 0.68 + (rng() - 0.5) * 0.08, -2.0 - Math.floor(i / 6) * 0.42, rng() * 6.28, {}]);
       for (let i = 0; i < 4; i++) A.queue.push(['foundation', A.seedNext++, -1.6 + i * 1.05, -3.2, rng() * 6.28, {}]);
@@ -1091,7 +1142,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     for (const s of stints) { s.state = stateAt(s.id); const d = doneAt(s.id) || pausedAt(s.id); if (d) showBuilt(s, d.type, d.stones); }   // the wall the garden comes with stands again
     drawMarkers(); onChange(); }
   addEventListener('pagehide', () => { if (A) { const s = A.s; while (A.queue.length) { const [cls, seed, x, z, yaw, o] = A.queue.shift(); addStone(cls, seed, x, z, yaw, o); }
-    if (s.free) saveFree(s, snapshot(A.stones)); else { store.paused[s.id] = { type: A.type, stones: snapshot(A.stones), seedNext: A.seedNext }; persist(); } } });
+    if (s.free) saveFree(s, snapshot(A.stones)); else if (!(A.reopened && !A.dirty)) { delete store.done[s.id]; store.paused[s.id] = { type: A.type, stones: snapshot(A.stones), seedNext: A.seedNext }; persist(); } } });
   if (junk) junk.usedElsewhere = () => { const out = new Set(), add = list => { for (const e of list || []) if (e[9] && e[9].j) out.add(e[9].j); };
     for (const d of Object.values(store.done).concat(Object.values(store.paused), freeSites)) add(d.stones); if (A) for (const st of A.stones) if (st.src && st.src.j) out.add(st.src.j); for (const mir of mirrors.values()) for (const it of mir.byUid.values()) if (it.e[9] && it.e[9].j) out.add(it.e[9].j); return out; };
 
@@ -1107,7 +1158,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     /** Where the wall the garden comes with stops: the first of its stepped stints, or null if this garden has none standing. */
     get rackAt() { for (const s of stints) if (startOf(s.id, 'paused') && s.state !== 'done') return s; return null; },
     net: { attach(n) { net = n; }, isMine: w => !!w && !!w.wid && w.wid === (own ? own.store.wid : store.wid), onMsg: onNet, snapshot: netSnapshot, adopt, release, peerGone, remoteHold, holdState, get guest() { return guest; }, get mirrors() { return mirrors; } },
-    _t: { deliver() { while (A && A.queue.length) { const [cls, seed, x, z, yaw, o] = A.queue.shift(); addStone(cls, seed, x, z, yaw, o); } }, read: () => (A ? read() : null), pickExt, pluck, touching: st => touchingStones(st), join: (a, b, P) => joinStones(a, b, P), groupOf: st => groupOf(st), get glue() { return A ? A.glue : []; }, pick: st => pick(st), drop: () => drop(true), heaps, pickHeap, flush() { while (jobs.length) { const j = jobs[0]; while (!j.step()); jobs.shift(); } for (const h of heaps) if (h.heap) h.heap.visible = true; } },
+    _t: { coveredBy, loosen, deliver() { while (A && A.queue.length) { const [cls, seed, x, z, yaw, o] = A.queue.shift(); addStone(cls, seed, x, z, yaw, o); } }, read: () => (A ? read() : null), pickExt, pluck, touching: st => touchingStones(st), join: (a, b, P) => joinStones(a, b, P), groupOf: st => groupOf(st), get glue() { return A ? A.glue : []; }, pick: st => pick(st), drop: () => drop(true), heaps, pickHeap, flush() { while (jobs.length) { const j = jobs[0]; while (!j.step()); jobs.shift(); } for (const h of heaps) if (h.heap) h.heap.visible = true; } },
     get active() { return A ? A.s : null; }, get holding() { return !!held; }, get busy() { return !!A; },
     shoot,
     get dbg() { return A && { stones: A.stones, held, glueTo, uhD, glue: A.glue.length, group: A.group, heldGroup: held ? groupOf(held).size : 0, queue: A.queue.length }; },

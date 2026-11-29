@@ -17,8 +17,8 @@ const SECTIONS = [
   { id: 'time', title: 'Time and seasons', rows: [
     K('T', 'night / live time of day'), K('Y', 'season speed: paused, then faster each press'), K('R', 'replant the garden (it fills in over about three years)'),
     K('sliders', 'the bar below: day of the year, and hour of the day') ] },
-  { id: 'wall', title: 'Building the wall', note: 'A pegged-out stint of the dry stone wall. Stone comes in a pile; what you set stays. A length east of the gate stands already, stepping down to the footings: take it up there, or begin any stint. Stones are handled as with Ultrahand. Brodie will teach it a stone at a time: I, then “teach me”.', rows: [
-    K('B', 'at a stint: begin it, take it up again, or join whoever is working it'),
+  { id: 'wall', title: 'Building the wall', note: 'A pegged-out stint of the dry stone wall. Stone comes in a pile; what you set stays. A length east of the gate stands already, stepping down to the footings: take it up there, or begin any stint. Standing wall is bedded in and comes down as it went up: a stone lifts when nothing rests on it, copes first. Stones are handled as with Ultrahand. Brodie will teach it a stone at a time: I, then “teach me”.', rows: [
+    K('B', 'at a stint: begin it, take it up again, or join whoever is working it · at a finished one, twice: open it again, to take it down or mend it'),
     K('click', 'lift the stone you point at: it hangs where you look · click again and it is set down, straight below'),
     K('wheel', '-|=', 'nearer / farther'), K('Q|E', 'turn it an eighth · R tip · V roll · with Shift, a twenty-fourth'),
     K('T', 'turn its length into the wall'), K('C', 'stand it on edge (a cope)'),
