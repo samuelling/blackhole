@@ -36,15 +36,24 @@ const TUTORIALS = [
     { say: 'Now click the ground where you want it (tap, on a touch screen).', done: (s, a) => s.planted > a.planted0 },
     { say: 'It grows on the garden’s own seasons. To dig one up, look at it and press X. Q puts the trowel down.', done: s => !s.planterArmed && !s.planterOpen },
     { say: 'Nice one, brody. Your trees turn up in my glass too: look.', end: true } ] },
+  // the wall: taught at the stepped end of the wall the garden comes with, where every stage of a wall is on show at once.
+  // (s.wall counts lifts, sets, turns and pours; a.at is the state as the step began; a.lastHeld the class of the last stone in hand)
   { id: 'wall', title: 'the dry stone wall', steps: [
-    { say: 'The wall line is pegged out in stints. Walk to one (look for the markers) and press B to begin it.', done: s => s.wallBusy && !s.wallFree },
-    { say: 'Point at a stone so the cross is on it, and click to lift it.', done: s => s.holding },
-    { say: 'Turn it with the wheel or Q and E, tip it with R, roll it with V. Click again to set it down.', done: s => !s.holding },
-    { say: 'Good. Long side into the wall, joints crossed. P puts the stint away as it stands.', done: s => !s.wallBusy },
-    { say: 'That’s walling, brody. What you set stays.', end: true } ] },
+    { say: s => s.rack ? 'Somebody began a wall, brody: just east of the gate, three stints stand and then it steps down to the footings. Walk to the stepped end and press B to take it up. (Any pegged stint will do, if you’d rather start fresh.)'
+        : 'The wall line is pegged out in stints. Walk to one (look for the pegs and string) and press B to begin it.', done: s => s.wallBusy && !s.wallFree },
+    { say: 'A wall is five things, brody: big footings on the ground, two faces of stone going up, small hearting packed between them, long throughs tying the faces together half way up, and copes along the top. Now lift a stone: put the cross on one in the pile and click.', done: s => s.holding },
+    { say: 'It hangs in your beam, where you look. The wheel (or − and =) brings it nearer or sends it farther. Try it.', done: (s, a) => s.holding && Math.abs(s.wall.dist - a.at.wall.dist) > 0.25 },
+    { say: 'Q and E turn it an eighth of a turn. R tips it, V rolls it (hold Shift for small turns). T lays its length into the wall, which is how a waller sets every stone: length in, not along. Turn it.', done: (s, a) => s.wall.turns > a.at.wall.turns },
+    { say: 'Hang it just over the place it’s to go: the ring shows what is straight below it. Click, and the suit sets it down gently.', done: (s, a) => s.wall.sets > a.at.wall.sets },
+    { say: 'One over two, two over one, brody: every stone sits across the joint beneath it, and its face comes to the string, no farther. Set two more.', done: (s, a) => s.wall.sets > a.at.wall.sets + 1 },
+    { say: 'Now the middle. Point at the gap between the two faces and press H: a handful of hearting pours in. Pack it as you go up; it’s what holds the faces.', done: (s, a) => s.wall.pours > a.at.wall.pours },
+    { say: 'Throughs. They’re the long stones at the back of the pile. Half way up the wall, lay one right across, so it ties one face to the other. Lift one and set it across.', done: (s, a) => !s.holding && a.lastHeld === 'through' && s.wall.sets > a.at.wall.sets },
+    { say: 'Copes finish a wall: thin slabs stood on edge along the top, like books on a shelf. Lift one, press C to stand it on edge, and set it where the wall is at its full height.', done: (s, a) => !s.holding && a.lastHeld === 'cope' && s.wall.sets > a.at.wall.sets },
+    { say: 'The console on your forearm reads the wall as you build: footings, height, hearting, throughs, copes, and any joints that run. Backspace takes back your last move; N brings more stone. When you’ve had enough, P puts the stint by, just as it stands. (Enter, twice, would finish it for good.)', done: s => !s.wallBusy },
+    { say: 'That’s dry stone walling, brody. It keeps: press B there any time and carry on. Only eighty-odd stints to go.', end: true } ] },
   { id: 'free', title: 'free builds', steps: [
     { say: 'Away from the wall line, press B to start a free build where you stand.', done: s => s.wallBusy && s.wallFree },
-    { say: 'Click a stone in the heaps (or the junk) to lift it. It hangs where you look.', done: s => s.holding },
+    { say: 'Click a stone in the heaps (or the junk) to lift it. It hangs where you look: the wheel brings it nearer or sends it farther.', done: s => s.holding },
     { say: 'Bring it near another piece and press J: it sticks where the green line shows. Shake it hard and it comes apart.', done: s => !s.holding },
     { say: 'P puts the build away. That’s free building.', done: s => !s.wallBusy },
     { say: 'Build anything, brody. Gates are nice.', end: true } ] },
@@ -90,7 +99,7 @@ const ANSWERS = [
   [/\b(lonely|alone|sad|miss|nobody)\b/i, () => 'I’m really glad you told me, brody. I’m here, and I’ll keep you company. If you can, grab a friend or someone at home to share the garden with: open a room and send them the code.'],
   [/\b(bored|boring|nothing to do)\b/i, () => pick(['Wanna learn something, brody? The wall, free builds, climbing… say “teach me”.', 'Climb the tallest tree and look at the stars, brody. Or plant a giant and wait.', 'Build a gate in a free build, brody. Gates are good for the soul.'])],
   [/\b(plant|flower|seed|garden(ing)?|dig)\b/i, 'Planting? I got you, brody. [[tutorial:plant]]'],
-  [/\b(wall|dry ?stone|stint)\b/i, 'Let’s do the wall together, brody. [[tutorial:wall]]'],
+  [/\b(wall|dry ?stone|dry ?stack|stint|cope|hearting|footing)\b/i, 'Let’s do the wall together, brody. [[tutorial:wall]]'],
   [/\b(build|ultrahand|glue|stick|gate)\b/i, 'Free builds are the best, brody. I’ll walk you through. [[tutorial:free]]'],
   [/\b(climb|tree)\b/i, 'Climbing! Let’s go, brody. [[tutorial:climb]]'],
   [/\b(navigat\w*|sextant|star ?fix|stars?|lost|where are we|position|celestial)\b/i, 'We can find out where we are, brody: three stars and a sextant. [[tutorial:stars]]'],
@@ -201,13 +210,14 @@ export function createSphere(o) {
 
   // ---------------------------------------------------------------- tutorials
   let tut = null;   // { T, i, a }
+  let wallOffered = false; try { wallOffered = !!localStorage.getItem('gd.pip.wall'); } catch (e) {}
   function startTutorial(id) {
     const T = TUT[id]; if (!T) return false; const s = o.state();
-    tut = { T, i: 0, a: { turn: 0, walked: 0, planted0: s.planted, fired0: s.fired, sights0: s.sights || 0, fixes0: s.navFixes || 0, lastYaw: s.yaw, lastX: s.x, lastZ: s.z } };
+    tut = { T, i: 0, a: { turn: 0, walked: 0, planted0: s.planted, fired0: s.fired, sights0: s.sights || 0, fixes0: s.navFixes || 0, lastYaw: s.yaw, lastX: s.x, lastZ: s.z, at: s, lastHeld: null } };
     if (isOpen) close(); homeChips(); showStep(); return true;
   }
   function stopTutorial() { tut = null; bubT = 0; bubFixed = false; homeChips(); }
-  function showStep() { const st = tut.T.steps[tut.i]; say(st.say, { sticky: !st.end, tutTitle: `${tut.T.title} · ${tut.i + 1} of ${tut.T.steps.length}`, offer: st.end ? null : [['skip this step', () => nextStep()], ['stop', () => stopTutorial()]] }); }
+  function showStep() { const st = tut.T.steps[tut.i], s = o.state(); tut.a.at = s; tut.a.lastHeld = null; say(typeof st.say === 'function' ? st.say(s) : st.say, { sticky: !st.end, tutTitle: `${tut.T.title} · ${tut.i + 1} of ${tut.T.steps.length}`, offer: st.end ? null : [['skip this step', () => nextStep()], ['stop', () => stopTutorial()]] }); }
   function nextStep() { tut.i++; if (tut.i >= tut.T.steps.length) { tut = null; return; } const st = tut.T.steps[tut.i]; showStep(); if (st.end) { tut = null; bubFixed = false; bubT = 6; homeChips(); } }
 
   // ---------------------------------------------------------------- talking: Haiku through the sphere Worker, or what's written here
@@ -269,7 +279,7 @@ export function createSphere(o) {
   }
 
   // ---------------------------------------------------------------- each frame
-  const pos = new THREE.Vector3(), tgt = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(); let placed = false, t = 0, blinkT = 2, chatAt = 90, alone = 0, greeted = false, quiet = false, seen = 0;
+  const pos = new THREE.Vector3(), tgt = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(); let placed = false, t = 0, blinkT = 2, chatAt = 90, alone = 0, landedT = 0, greeted = false, quiet = false, seen = 0;
   try { greeted = localStorage.getItem('gd.pip.hello') === '1'; } catch (e) {}
   function update(dt) {
     const on = o.on(); root.visible = on; if (!on) { bub.style.opacity = 0; if (isOpen) close(); return; }
@@ -296,12 +306,21 @@ export function createSphere(o) {
     if (tut) {
       const a = tut.a; let dy = s.yaw - a.lastYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.turn += Math.abs(dy); a.lastYaw = s.yaw;
       const dd = Math.hypot(s.x - a.lastX, s.z - a.lastZ); if (dd < 2) a.walked += dd; a.lastX = s.x; a.lastZ = s.z;
+      if (s.wall && s.wall.held) a.lastHeld = s.wall.held;
       const st = tut.T.steps[tut.i]; if (st && !st.end && st.done(s, a)) { a.planted0 = Math.min(a.planted0, s.planted); nextStep(); }
     }
     // company: hello the first time; now and then a line, when you're not busy
     alone = s.inRoom && s.others > 0 ? 0 : alone + dt; s.alone = alone;
     if (!s.started || tut || isOpen) return;
-    if (!greeted && t > 8) { greeted = true; try { localStorage.setItem('gd.pip.hello', '1'); } catch (e) {} say(`Yo brody! I’m ${PIP}: the garden, only small. Press I to talk to me, or I can teach you stuff.`, { offer: [['teach me', () => { open(); setChips(TUTORIALS.map(t => [t.title, () => startTutorial(t.id)]).concat([['back', homeChips]])); }], ['later', () => { bubT = 0.3; }]] }); chatAt = t + 150; return; }
+    // out in the space view (the game starts there) or in the film, it keeps quiet: hello waits until you have landed and looked about
+    if (s.away) { landedT = 0; if (!bubFixed && bubT > 0) { bubT = 0; bub.style.opacity = 0; } return; }
+    landedT += dt;
+    if (!greeted && landedT > 6) { greeted = true; try { localStorage.setItem('gd.pip.hello', '1'); } catch (e) {} say(`Yo brody! I’m ${PIP}: the garden, only small. Press I to talk to me, or I can teach you stuff.`, { offer: [['teach me', () => { open(); setChips(TUTORIALS.map(t => [t.title, () => startTutorial(t.id)]).concat([['back', homeChips]])); }], ['later', () => { bubT = 0.3; }]] }); chatAt = t + 150; return; }
+    if (!wallOffered && greeted && ((s.wallBusy && !s.wallFree) || (s.rack && !s.wallBusy && !s.busy && Math.hypot(s.rack.x - s.x, s.rack.z - s.z) < 7))) {
+      wallOffered = true; try { localStorage.setItem('gd.pip.wall', '1'); } catch (e) {}
+      say(s.wallBusy ? 'First time on the wall, brody? I can walk you through it, a stone at a time.' : 'Somebody left this wall half built, brody. Want to learn how to carry it on?', { offer: [['yes, show me', () => startTutorial('wall')], ['not now', () => { bubT = 0.3; }]] });
+      chatAt = Math.max(chatAt, t + 60); return;
+    }
     const chatter = o.chatter ? o.chatter() : 1;
     if (!quiet && chatter > 0 && t > chatAt && !s.wallBusy && !s.planterOpen && !s.busy) {
       chatAt = t + (chatter > 1 ? 90 : 200) + Math.random() * (chatter > 1 ? 90 : 220);

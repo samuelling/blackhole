@@ -17,11 +17,12 @@ const SECTIONS = [
   { id: 'time', title: 'Time and seasons', rows: [
     K('T', 'night / live time of day'), K('Y', 'season speed: paused, then faster each press'), K('R', 'replant the garden (it fills in over about three years)'),
     K('sliders', 'the bar below: day of the year, and hour of the day') ] },
-  { id: 'wall', title: 'Building the wall', note: 'A pegged-out stint of the dry stone wall. Stone comes in a pile; what you set stays.', rows: [
+  { id: 'wall', title: 'Building the wall', note: 'A pegged-out stint of the dry stone wall. Stone comes in a pile; what you set stays. A length east of the gate stands already, stepping down to the footings: take it up there, or begin any stint. Stones are handled as with Ultrahand. Brodie will teach it a stone at a time: I, then “teach me”.', rows: [
     K('B', 'at a stint: begin it, take it up again, or join whoever is working it'),
-    K('click', 'lift the stone you point at · click again to set it down'), K('wheel', 'Q|E', 'turn it · with Shift, finer'),
-    K('R', 'tip it'), K('V', 'roll it'), K('T', 'turn its length into the wall'), K('C', 'stand it on edge'),
-    K('Space', 'hold: press it down'), K('G', 'hold: pass through the other stones'),
+    K('click', 'lift the stone you point at: it hangs where you look · click again and it is set down, straight below'),
+    K('wheel', '-|=', 'nearer / farther'), K('Q|E', 'turn it an eighth · R tip · V roll · with Shift, a twenty-fourth'),
+    K('T', 'turn its length into the wall'), K('C', 'stand it on edge (a cope)'),
+    K('Space', 'hold: bear down on it'), K('G', 'hold: pass through the other stones'),
     K('H', 'hearting: pour small stone into the middle'), K('N', 'more stone'), K('Backspace', 'undo the last stone'),
     K('P', 'put the stint away, as it stands'), K('Enter', 'twice: finish the stint · what stands is fixed') ] },
   { id: 'guns', title: 'Guns', note: 'Betamax\'s guns come through the wormhole when the Shred Hole sends them (its Arsenal shelf): they land by the junk heap. For now there are crates of them too: the whole arsenal just inside the gate, a marksman\'s crate in the wood, a heavy crate in the east field, a close-quarters crate on the west lawn. Crouched you shoot steadier, lying down steadier still; up a tree, with a rifle, you sit on a branch.', rows: [
@@ -93,7 +94,7 @@ export function createHelp(o) {
     const now = o.context ? o.context() : new Set(), pd = o.pad ? o.pad() : null; let list = (o.isTouch ? TOUCH : SECTIONS).slice();
     if (pd) {   // a controller is connected: its buttons, from the same table it is read by (gamepad.js)
       const N = pd.names(), M = pd.MAP, rows = k => M[k].map(r => K(N[r[0]] || 'button ' + r[0], r[2]));
-      const pads = [{ id: 'pad', title: 'Controller', note: 'Its buttons do what the keys do, by what you are doing. It rumbles (Settings → Garden → Controller); a DualSense connected there also gets each gun’s trigger pull and your glow on its light bar (Chrome or Edge on a computer).', rows: [K('left stick', 'walk · a lean strolls, half way is the ordinary walk, all the way runs'), K('right stick', 'look'), ...rows('any')], now: true },
+      const pads = [{ id: 'pad', title: 'Controller', note: 'Its buttons do what the keys do, by what you are doing. It rumbles (Settings → Garden → Controller); a DualSense connected there also gets each gun’s trigger pull, your glow on its light bar, and its touch pad: with a stone in hand, a finger up and down sends it farther or nearer, across turns it, two fingers tip and roll it (Chrome or Edge on a computer).', rows: [K('left stick', 'walk · a lean strolls, half way is the ordinary walk, all the way runs'), K('right stick', 'look'), ...rows('any')], now: true },
         { id: 'pad-walk', title: 'Controller: walking', rows: rows('walk'), now: now.has('walk') }, { id: 'pad-build', title: 'Controller: building a wall', rows: rows('build'), now: now.has('wall') }, { id: 'pad-free', title: 'Controller: free builds (Ultrahand)', rows: rows('free'), now: now.has('free') }, { id: 'pad-armed', title: 'Controller: with a gun', rows: rows('armed'), now: false },
         { id: 'pad-plant', title: 'Controller: planting', rows: rows('plant'), now: now.has('plant') }, { id: 'pad-space', title: 'Controller: the space view', rows: [K('right stick', 'turn the view round the bubble'), K(N[6], N[7], 'farther / nearer'), ...rows('space')], now: now.has('space') }];
       for (const q of pads) if (q.now) now.add(q.id);

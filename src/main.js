@@ -58,7 +58,7 @@ const D2R = Math.PI / 180;
 const WATERTOWN = { lat: 42.3703, lon: -71.1828 };   // Watertown, Massachusetts: the default place under the sky
 const S = { lat: WATERTOWN.lat, lon: WATERTOWN.lon, place: 'Watertown, MA', limit: 5.5, moonSize: 1, seasonRate: 0, properTime: true, wind: 0.35, gusts: 1, voidSize: 1, drain: 1, wakeRange: 1, lensing: true, disk: true, streams: true, evapTime: 1, reform: true,
   exhibit: 1, moon: 1, exposure: 1, bloom: 1, fog: 1, clouds: 0.35, ao: true, scale: 1, body: true, weather: 'live', rain: 0, snow: 0, snowGround: 0, autumnTemp: 0, autumnSun: 0.55, autumnRain: 1, autumnFrost: false, chimes: true, meadow: true, restless: true };
-const SAVED = ['rumble', 'rumbleK', 'triggerFx', 'brodie', 'brodieChat', 'brodieVoice', 'brodieRobot', 'lat', 'lon', 'place', 'limit', 'moonSize', 'properTime', 'wind', 'gusts', 'voidSize', 'drain', 'wakeRange', 'lensing', 'disk', 'streams', 'evapTime', 'reform', 'exhibit', 'moon', 'exposure', 'bloom', 'fog', 'clouds', 'ao', 'scale', 'body', 'weather', 'rain', 'snow', 'snowGround', 'autumnTemp', 'autumnSun', 'autumnRain', 'autumnFrost', 'chimes', 'meadow', 'restless'];
+const SAVED = ['rumble', 'rumbleK', 'triggerFx', 'touchPad', 'brodie', 'brodieChat', 'brodieVoice', 'brodieRobot', 'lat', 'lon', 'place', 'limit', 'moonSize', 'properTime', 'wind', 'gusts', 'voidSize', 'drain', 'wakeRange', 'lensing', 'disk', 'streams', 'evapTime', 'reform', 'exhibit', 'moon', 'exposure', 'bloom', 'fog', 'clouds', 'ao', 'scale', 'body', 'weather', 'rain', 'snow', 'snowGround', 'autumnTemp', 'autumnSun', 'autumnRain', 'autumnFrost', 'chimes', 'meadow', 'restless'];
 try { const o = JSON.parse(localStorage.getItem('gd.settings') || '{}'); for (const k of SAVED) if (k in o && typeof o[k] === typeof S[k]) S[k] = o[k]; } catch (e) {}
 let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { const o = {}; for (const k of SAVED) o[k] = S[k]; localStorage.setItem('gd.settings', JSON.stringify(o)); } catch (e) {} }, 400); };
 const OUT = { light: 1, near: 0 };   // readings published to Invisible Hands
@@ -651,7 +651,7 @@ const multi = assets.models.astronaut ? createMulti({ scene, camera, model: asse
 let wallDirty = true;
 // the wormhole in the east clearing, and the junk heap the Shred Hole fills (junk.js)
 const junk = createJunk({ scene, U, COMMON, P: garden.P, heightAt, lite: LITE, hint: (t, ms) => setHint(t, ms), onArrive: o => junkArrived(o), onWeapon: w => { if (w === 'sextant') { if (nav) nav.arrive(); return 'tool'; } if (arms) arms.arrive(w); }, mailbox: !QS.has('nomail'), onVaporize: pos => burst(pos, 0.22) });   // ?nomail: tests keep off the live mailbox
-const walling = createWalling({ scene, camera, U, patchFrag: garden.patchFrag, garden, junk, lite: LITE || /phone|laptop/.test(G.preset === 'auto' ? GPU.preset : G.preset), hint: (t, ms) => setHint(t, ms), onChange: () => { wallDirty = true; }, onTurn: sg => { if (body) body.turn(sg); } });
+const walling = createWalling({ scene, camera, U, patchFrag: garden.patchFrag, garden, junk, starter: !QS.has('nostart'), lite: LITE || /phone|laptop/.test(G.preset === 'auto' ? GPU.preset : G.preset), hint: (t, ms) => setHint(t, ms), onChange: () => { wallDirty = true; }, onTurn: sg => { if (body) body.turn(sg); } });
 // planting (planter.js): the plant menu, the ring on the ground, the trowel
 const planter = createPlanter({ scene, camera, garden, heightAt, hint: (m, ms) => setHint(m, ms), lock: tryLock, unlock: () => { if (document.pointerLockElement === canvas) document.exitPointerLock(); },
   isTouch, blockedNow: () => !started || spaceOn || walling.busy });
@@ -1192,7 +1192,22 @@ const pad = createGamepad({ started: () => started, start: () => enterGarden(), 
 // resistance and the light bar too. The game says what happened (a shot, a landing, a hit, the strain of a stone); stepFeel turns the rest
 // of the state (the gun in hand, what's in its magazine, your suit's glow) into the triggers and the light every frame.
 const haptics = createHaptics({ gamepad: () => pad.pad, on: () => S.rumble !== false, gain: () => (S.rumbleK == null ? 1 : S.rumbleK), triggersOn: () => S.triggerFx !== false,
-  hint: (t, ms) => setHint(t, ms || 5000) });
+  hint: (t, ms) => setHint(t, ms || 5000), pad: padTouch });
+// The DualSense's touch pad (it comes in over the same connection). With a stone in hand: one finger up and down the pad sends it
+// farther and brings it nearer, one finger across turns it an eighth for every sixth of the pad, two fingers tip it (up and down) and
+// roll it (across). A gesture keeps to the way it set out, so a slide doesn't turn the stone. Looking down a gun's sights or with the
+// sextant to your eye, a finger moves the aim finely: the whole pad is about six degrees.
+const tpad = { n: 0, ax: 0, sx: 0, sy: 0, acc: 0 };
+function padTouch(n, dx, dy) {
+  if (n !== tpad.n) { tpad.n = n; tpad.ax = 0; tpad.sx = tpad.sy = tpad.acc = 0; return; }
+  if (!n || !started || spaceOn || S.touchPad === false) return;
+  if (walling.busy && walling.holding) {
+    if (!tpad.ax) { tpad.sx += dx; tpad.sy += dy; if (Math.abs(tpad.sy) > 0.07) tpad.ax = 2; else if (Math.abs(tpad.sx) > 0.045) tpad.ax = 1; return; }
+    if (n === 1 && tpad.ax === 2) { walling.reach(Math.exp(-dy * 1.4)); return; }
+    tpad.acc += tpad.ax === 1 ? dx : dy;
+    while (Math.abs(tpad.acc) >= 0.16) { const sg = Math.sign(tpad.acc); tpad.acc -= sg * 0.16; walling.turn(n === 1 ? 'yaw' : tpad.ax === 1 ? 'roll' : 'tip', tpad.ax === 1 ? sg : -sg); haptics.play(0, 0.22, 0.03, 'flat'); }
+  } else if ((arms && arms.aiming > 0.5) || (nav && nav.raised > 0.5)) { yaw -= dx * 0.1; pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * 0.06)); }
+}
 const feel = { airY: 0, airV: 0, held: false, muzzle: 0, hurt: 0, trigAt: 0.5 };
 function feelArms(k, d) {
   if (k === 'shot') {   // the kick: heavier for the bigger calibres and the shotgun, softened when you're braced
@@ -1678,6 +1693,7 @@ const SETTINGS = [
   { id: 'dualsense', tab: 'garden', label: 'Connect a DualSense', kind: 'action', set: () => haptics.connect(),
     note: 'for its adaptive triggers (each gun its own pull) and its light bar (your suit’s glow) · Chrome or Edge on a computer: pick the controller once, it reconnects by itself after' },
   { id: 'triggerFx', tab: 'garden', label: 'Trigger effects', kind: 'toggle', get: () => S.triggerFx !== false, set: v => { S.triggerFx = !!v; save(); }, note: 'a DualSense’s L2 and R2 pushing back' },
+  { id: 'touchPad', tab: 'garden', label: 'Touch pad', kind: 'toggle', get: () => S.touchPad !== false, set: v => { S.touchPad = !!v; save(); }, note: 'a connected DualSense’s pad, with a stone in hand: a finger up and down sends it farther or brings it nearer, across turns it; two fingers tip and roll it · aiming, a finger moves the sights finely' },
   { id: 'canBeShot', tab: 'garden', group: 'Guns', label: 'Others can shoot me', kind: 'toggle', get: () => S.canBeShot !== false, set: v => { S.canBeShot = !!v; }, note: 'in a room: off, their rounds pass through you (your own gun still works)' },
   { id: 'saveInfo', tab: 'garden', group: 'Keeping your garden', label: '', kind: 'info', get: () => `Kept in this browser, and online: ${worlds ? worlds.status : 'not yet'}. Open your garden's link on another device to build there. A room keeps its own garden online, by its code.` },
   { id: 'saveLink', tab: 'garden', label: 'Copy the link to your garden', kind: 'action', set: () => worlds && worlds.copyLink(), note: 'open it on another device (an iPad, say) and your garden is there; keep it to yourself' },
@@ -1845,10 +1861,10 @@ sphere = createSphere({ scene, camera, layout,
   ownKey: () => { try { return localStorage.getItem('gd.brodie.key') || ''; } catch (e) { return ''; } },
   chatUrl: QS.get('sphere') || window.GD_SPHERE || 'https://garden-sphere.samuelling.workers.dev',
   state: () => ({ started, x: player.x, z: player.z, gy: heightAt(player.x, player.z), yaw, jumpY, selfView, hour: parseFloat($('tSlider').value) || 12,
-    planterOpen: !!planter.open, planterArmed: !!planter.armed, planted: planter.count, wallBusy: !!walling.busy, wallFree: !!(walling.active && walling.active.free), holding: !!walling.holding,
+    planterOpen: !!planter.open, planterArmed: !!planter.armed, planted: planter.count, wallBusy: !!walling.busy, wallFree: !!(walling.active && walling.active.free), holding: !!walling.holding, wall: walling.lesson, rack: walling.rackAt,
     climbH: climb ? climb.h : null, armed: !!(arms && arms.armed), fired: arms ? arms.fired : 0, aiming: arms ? arms.aiming : 0, reloading: !!(arms && arms.reloading), down: !!(arms && arms.down),
     sextant: !!(nav && nav.have), sextantOut: !!(nav && nav.out), scope: nav ? nav.raised : 0, sights: nav ? nav.sights.length : 0, sightStars: nav ? new Set(nav.sights.map(q => q.name)).size : 0, navFixes: nav ? nav.fixes.length : 0,
-    inRoom: !!(multi && multi.inRoom), others: multi && multi.inRoom ? multi.players().length : 0, busy: spaceOn || !!(drawer && drawer.isOpen) || !!(help && help.isOpen) }) });
+    inRoom: !!(multi && multi.inRoom), others: multi && multi.inRoom ? multi.players().length : 0, busy: spaceOn || !!(drawer && drawer.isOpen) || !!(help && help.isOpen), away: spaceOn || spaceT > 0.02 || !!(film && film.active) }) });
 addEventListener('keydown', e => { if (e.code !== 'KeyI' || !started || e.metaKey || e.ctrlKey || e.altKey || walling.busy || planter.open) return; e.preventDefault(); sphere.isOpen ? sphere.close() : sphere.open(); });
 // a lamp shot out: its glass gone, its bulb dark, its light out and the pool of it off the ground (until the page is loaded again)
 function breakLamp(i) {
@@ -2258,7 +2274,7 @@ function drawConsole() {
 // the keys, along the bottom while a stint is open
 const wallKeysEl = document.createElement('div');
 wallKeysEl.style.cssText = 'position:fixed;left:50%;top:40px;transform:translateX(-50%);font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;color:#bff6ff;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .4s;pointer-events:none;text-align:center;white-space:nowrap;z-index:5';
-wallKeysEl.innerHTML = 'click lift / set down · wheel, Q E turn · R tip · V roll · T length into the wall · C on edge · Shift finer<br>Space press · G pass through · H hearting · N more stone · Backspace undo · P put away · Enter twice finish<br>free builds: J glue what it touches · Shift+J unglue · ? every control';
+wallKeysEl.innerHTML = 'click lift · it hangs where you look · wheel or - = nearer / farther · Q E turn · R tip · V roll (an eighth; Shift finer) · click sets it down<br>T length into the wall · C on edge · Space bear down · G pass through · H hearting · N more stone · Backspace undo · P put away · Enter twice finish<br>I: Brodie will teach you · ? every control';
 const WALL_KEYS_HTML = wallKeysEl.innerHTML, FREE_KEYS_HTML = 'click lift · it hangs where you look · wheel or - = nearer / farther · Q E turn · R tip · V roll (an eighth; Shift finer)<br>J sticks it where the green line shows · shake it apart · Shift+J unglue · G pass through · N more stone · click lets go · P put away · ? every control';
 if (isTouch) wallKeysEl.innerHTML = 'put the cross on a stone · lift / set picks it up and sets it down · hold turn to turn it · the pad has the rest';
 document.body.append(wallKeysEl);
