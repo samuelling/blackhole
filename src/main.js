@@ -1114,7 +1114,8 @@ function setStance(n, quiet) {
 const stanceFree = () => started && !spaceOn && !climb && !walling.busy && !planter.open && !(arms && arms.down) && !(drawer && drawer.isOpen) && !(help && help.isOpen);
 addEventListener('keydown', e => {
   if (e.code !== 'KeyC' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !stanceFree()) return; const tg = e.target; if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return;
-  cDownAt = e.timeStamp || performance.now(); clearTimeout(cTimer);   // (the event's own time: a slow frame between down and up isn't a hold) cTimer = setTimeout(() => { if (cDownAt) { cDownAt = 0; setStance(2); } }, 380);   // held: down flat
+  cDownAt = e.timeStamp || performance.now(); clearTimeout(cTimer);   // (the event's own time: a slow frame between down and up isn't a hold)
+  cTimer = setTimeout(() => { if (cDownAt) { cDownAt = 0; if (stanceFree()) setStance(2); } }, 380);   // held: down flat
 });
 addEventListener('keydown', e => {   // H: your name tag, shown or hidden (in a room)
   if (e.code !== 'KeyH' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !started || walling.busy || !multi || !multi.inRoom) return; const tg = e.target; if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return;
@@ -1157,6 +1158,8 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+let padLast = false;   // the controller was the last thing in use (a real key or the mouse takes that back): which legend the wall shows
+addEventListener('keydown', e => { if (e.isTrusted) padLast = false; }, true); addEventListener('mousedown', () => { padLast = false; }, true);
 // at the wall: while a stint is open these keys belong to the stone in hand, and not to voids, seasons or replanting
 const WALL_KEYS = new Set(['KeyQ', 'KeyE', 'KeyR', 'KeyV', 'KeyT', 'KeyC', 'KeyH', 'KeyG', 'KeyJ', 'Space', 'Backspace', 'Enter', 'KeyP', 'KeyN', 'Minus', 'Equal']);
 let help = null;
@@ -1168,6 +1171,10 @@ const wallKey = (e, down) => {
   if (!(down && e.repeat && !/Key[QE]/.test(e.code))) walling.onKey(e.code, down, e.shiftKey);
   e.preventDefault(); e.stopImmediatePropagation();
 };
+// the plant list, open: the arrows go up and down it and across its kinds, Enter takes the one lit (they are not for walking just then)
+addEventListener('keydown', e => { if (!started || !planter.open || e.metaKey || e.ctrlKey || e.altKey || !/^(Arrow(Up|Down|Left|Right)|Enter)$/.test(e.code) || (help && help.isOpen)) return;
+  const tg = e.target; if (tg && (tg.tagName === 'TEXTAREA' || tg.tagName === 'INPUT' || tg.tagName === 'SELECT')) return;
+  if (planter.onKey(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 addEventListener('keydown', e => wallKey(e, true), true); addEventListener('keyup', e => wallKey(e, false), true);
 addEventListener('keydown', e => { if (multi && multi.key(e, true)) e.preventDefault(); }); addEventListener('keyup', e => { if (multi && multi.key(e, false)) e.preventDefault(); });
 addEventListener('keydown', e => { if (started && multi && e.code === 'KeyG' && e.shiftKey && !e.metaKey && !e.ctrlKey) multi.toggle(); });
@@ -1201,9 +1208,25 @@ canvas.addEventListener('contextmenu', e => { if ((arms && arms.armed) || (nav &
 // a controller (gamepad.js): its buttons arrive as the keys and the click they stand for
 let padAim = false, lastPace = 0;
 const modeNow = () => spaceOn ? 'space' : walling.busy ? (walling.active && walling.active.free ? 'free' : 'build') : (planter.open || planter.armed) ? 'plant' : nav && nav.out ? 'sextant' : arms && arms.armed ? 'armed' : 'walk';
-const sendKey = (code, down, shift, repeat) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase(), shiftKey: !!shift, repeat: !!repeat, bubbles: true, cancelable: true }));
-const padClick = () => { if (help && help.isOpen) { help.close(); return; } if (drawer && drawer.isOpen) { drawer.close(); return; } act(0); };
-const pad = createGamepad({ started: () => started, start: () => enterGarden(), hint: t => setHint(t, 6000), context: modeNow, key: sendKey, click: padClick,
+const sendKey = (code, down, shift, repeat) => { padLast = true; dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase(), shiftKey: !!shift, repeat: !!repeat, bubbles: true, cancelable: true })); };
+const padClick = () => { padLast = true; if (help && help.isOpen) { help.close(); return; } if (drawer && drawer.isOpen) { drawer.close(); return; } act(0); };
+// the controller reads three places finer than the rest do: the controls sheet when it is up, the plant list when that is, and lying shot
+const padMode = () => help && help.isOpen ? 'sheet' : spaceOn ? 'space' : arms && arms.down ? 'down' : planter.open ? 'list' : modeNow();
+/** The tool belt (the controller's d-pad): a gun, the sextant, the trowel, a build. One thing in your hands at a time: taking one out
+ *  puts the others away first, and the one you hold, asked for again, goes away. (The keys Q N P B are as they were.) */
+function belt(tool) {
+  padLast = true; if (!started || spaceOn || walling.busy || (arms && arms.down) || (drawer && drawer.isOpen)) return;
+  const had = planter.open || planter.armed ? 'trowel' : nav && nav.out ? 'sextant' : arms && arms.armed ? 'gun' : '';
+  if (planter.open) planter.setOpen(false);
+  if (planter.armed) { planter.arm(null); if (tool === 'trowel') { setHint('trowel down', 1500); return; } }
+  if (tool === 'build') { if (nav && nav.out) nav.key('KeyN', true); if (arms) arms.holster(); beginStint(); return; }
+  if (nav && nav.out && (tool !== 'sextant' || had === 'sextant')) { nav.key('KeyN', true); if (tool === 'sextant') return; }   // (it may have been out under the trowel)
+  if (tool === 'sextant') { if (nav && !nav.out) nav.key('KeyN', true); return; }   // (taking it out puts a drawn gun away: nav.js)
+  if (tool === 'trowel') { if (arms) arms.holster(); planter.setOpen(true); return; }
+  if (tool === 'gun' && arms) { if (had !== 'gun' && arms.armed) return;   // it was drawn all along, under the other thing
+    if (!arms.key('KeyQ', true, false)) setHint('no gun yet · there are crates of them: the nearest is just inside the gate', 4000); }
+}
+const pad = createGamepad({ started: () => started, start: () => enterGarden(), hint: t => setHint(t, 6000), context: padMode, key: sendKey, click: padClick, tool: belt,
   help: () => { if (help) help.toggle(); }, full: () => toggleFull(), triggerAt: () => feel.trigAt });
 // what the controller in your hands feels (haptics.js): rumble through the browser, and on a DualSense opened over WebHID the triggers'
 // resistance and the light bar too. The game says what happened (a shot, a landing, a hit, the strain of a stone); stepFeel turns the rest
@@ -1923,6 +1946,7 @@ function update(dt, t) {
     if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
   }
   const byKey = mx !== 0 || mz !== 0, pd = pad.poll(dt, t);
+  if (pd.mag > 0 || pd.lx || pd.ly) padLast = true;
   if (started && !spaceOn) {
     for (const o of touches.values()) if (o.type === 'move') { mx += (o.x - o.x0) / 110; mz -= (o.y - o.y0) / 110; }
     if (pd.mag > 0 && !(help && help.isOpen)) { mx += pd.mx * pd.mag; mz += pd.mz * pd.mag; }
@@ -1932,6 +1956,7 @@ function update(dt, t) {
     if (spaceOn) { orbitBy(pd.lx * 430 * dt, pd.ly * 430 * dt); if (pd.zoom) { orbit.dist = Math.max(150, Math.min(620, orbit.dist * Math.exp(-pd.zoom * 1.2 * dt))); orbit.idle = 0; } }
     else { const k = lookK(); yaw -= pd.lx * 2.9 * k * dt; pitch = Math.max(-1.45, Math.min(1.35, pitch - pd.ly * 2.1 * k * dt)); }
   }
+  if (help && help.isOpen && pd.ly) help.scroll(pd.ly * 1100 * dt);   // with the controls sheet up, the right stick reads down it
   if (pd.on !== padAim) { padAim = pd.on; if (padAim) $('aim').classList.add('on'); }   // a controller has no pointer to lock: the aim point shows once it is in use
   // keys walk, and run with Shift; a stick or a thumb goes at whatever pace it is pushed to
   const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
@@ -2230,7 +2255,7 @@ if (fsOk) { const go = e => { if (!e.isTrusted) return; removeEventListener('poi
 // every control on one sheet (help.js): ? opens it on what you are doing now
 help = createHelp({ isTouch, ready: () => started, pad: () => pad.connected ? pad : null,
   context: () => { const c = new Set(); if (spaceOn) c.add('space'); else if (walling.busy) c.add(walling.active && walling.active.free ? 'free' : 'wall'); else if (planter.open || planter.armed) c.add('plant'); else { c.add('walk'); c.add('gesture'); c.add('voids'); }
-    if (nav && nav.out) c.add('stars'); if (multi && multi.inRoom) c.add('room'); return c; } });
+    if (nav && nav.out) c.add('stars'); else if (arms && arms.armed && c.has('walk')) { c.add('armed'); c.add('guns'); } if (multi && multi.inRoom) c.add('room'); return c; } });
 const bHelp = document.createElement('button'); bHelp.id = 'bHelp'; bHelp.textContent = 'controls'; bHelp.title = 'every control (?)';
 bHelp.addEventListener('click', e => { e.stopPropagation(); help.toggle(); }); $('bSettings').before(bHelp);
 const bTogether = document.createElement('button'); bTogether.id = 'bTogether'; bTogether.title = 'together: up to six of you, with voices (Shift+G)';
@@ -2263,7 +2288,7 @@ function stepWalling(dt, t) {
     const st = started ? walling.nearest(player.x, player.z) : null, id = st ? st.id : -1;
     if (id !== wallPrompt) { wallPrompt = id; if (st) { const k = isTouch ? 'build ▦' : 'B'; setHint(st.state === 'paused' ? `${k} · take up stint ${id + 1} again` : `${k} · build this length of wall (stint ${id + 1} of ${walling.stints.length})`, 7000); } } }
   wallKeysEl.style.opacity = walling.busy && !(drawer && drawer.isOpen) ? 0.85 : 0;
-  if (!isTouch && walling.busy) { const h = walling.active && walling.active.free ? FREE_KEYS_HTML : WALL_KEYS_HTML; if (wallKeysEl._h !== h) wallKeysEl.innerHTML = wallKeysEl._h = h; }
+  if (!isTouch && walling.busy) { const fr = !!(walling.active && walling.active.free), h = pad.connected && padLast ? padLegend(fr) : fr ? FREE_KEYS_HTML : WALL_KEYS_HTML; if (wallKeysEl._h !== h) wallKeysEl.innerHTML = wallKeysEl._h = h; }
   if (body && (wallDirty || (walling.busy && t - consoleAt > 0.2))) { wallDirty = false; consoleAt = t; drawConsole(); drawer && drawer.sync && drawer.sync('wallInfo'); }
 }
 const CLS_NAME = { foundation: 'FOUNDATION', builder: 'BUILDER', through: 'THROUGH', cope: 'COPE', hearting: 'HEARTING', pinning: 'PIN' };
@@ -2308,6 +2333,11 @@ const wallKeysEl = document.createElement('div');
 wallKeysEl.style.cssText = 'position:fixed;left:50%;top:40px;transform:translateX(-50%);font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;color:#bff6ff;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .4s;pointer-events:none;text-align:center;white-space:nowrap;z-index:5';
 wallKeysEl.innerHTML = 'click lift · it hangs where you look · wheel or - = nearer / farther · Q E turn · R tip · V roll (an eighth; Shift finer) · click sets it down<br>T length into the wall · C on edge · Space bear down · G pass through · H hearting · N more stone · Backspace undo · P put away · Enter twice finish<br>I: Brodie will teach you · ? every control';
 const WALL_KEYS_HTML = wallKeysEl.innerHTML, FREE_KEYS_HTML = 'click lift · it hangs where you look · wheel or - = nearer / farther · Q E turn · R tip · V roll (an eighth; Shift finer)<br>J sticks it where the green line shows · shake it apart · Shift+J unglue · G pass through · N more stone · click lets go · P put away · ? every control';
+// the same line for a controller, in its own buttons (gamepad.js has the table; this is the short of it), shown while it is the thing in use
+function padLegend(fr) { const N = pad.names(), k = pad.kind + (fr ? 'f' : 'w'); if (padLegend[k]) return padLegend[k];
+  const top = `${N[7]} lift · it hangs where you look · ${N[12]} ${N[13]} farther / nearer · ${N[4]} ${N[5]} turn · ${N[14]} tip · ${N[15]} roll (an eighth; ${N[6]} finer) · ${N[7]} ${fr ? 'lets go' : 'sets it down'}`;
+  return padLegend[k] = fr ? `${top}<br>${N[2]} sticks it where the green line shows · shake it apart · ${N[6]}+${N[2]} unglue · ${N[10]} pass through · ${N[3]} more stone · ${N[6]}+${N[3]} take back · ${N[1]} put away · ${N[9]} every control`
+    : `${top}<br>${N[11]} length into the wall · ${N[6]}+${N[11]} on edge · ${N[0]} bear down · ${N[10]} pass through · ${N[2]} hearting · ${N[3]} more stone · ${N[6]}+${N[3]} take back · ${N[1]} put away · ${N[6]}+${N[1]} twice finish<br>${N[9]} every control`; }
 if (isTouch) wallKeysEl.innerHTML = 'put the cross on a stone · lift / set picks it up and sets it down · hold turn to turn it · the pad has the rest';
 document.body.append(wallKeysEl);
 function wallSummary() {
@@ -2323,7 +2353,7 @@ window.__umbra = { // debug handle
   multi,
   selfie(on, ang = 2.5, dist = 3.4) { selfView = !!on; selfAng = ang; selfDist = dist; },
   /** For tests: run n frames at a fixed step, capturing the canvas every k-th (data URLs). */
-  get pace() { return lastPace; }, get padContext() { return modeNow(); },
+  get pace() { return lastPace; }, get padContext() { return padMode(); },
   /** Tests: n steps of the garden with nothing drawn (keys held as in capture). */
   step(n, dt = 1 / 30, walk = null) { const held = walk ? [].concat(walk) : []; for (const k of held) keys.add(k); try { for (let i = 0; i < n; i++) { clock.elapsedTime += dt; update(dt, clock.elapsedTime); } } finally { for (const k of held) keys.delete(k); clock.getDelta(); } return [player.x, player.z, yaw, pitch]; },
   capture(n, dt = 1 / 30, every = 1, walk = null) {

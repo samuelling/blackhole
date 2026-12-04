@@ -21,6 +21,7 @@ const CSS = `
 #gdPlants .list { overflow-y:auto; flex:1; padding:6px 8px 16px; overscroll-behavior:contain; }
 #gdPlants .row { display:grid; grid-template-columns:34px 1fr; gap:2px 10px; padding:9px 10px; border-radius:8px; cursor:pointer; align-items:center; }
 #gdPlants .row:hover, #gdPlants .row.on { background:rgba(233,228,218,.08); }
+#gdPlants .row.at { background:rgba(233,228,218,.13); box-shadow:inset 2px 0 0 #e9e4da; }
 #gdPlants .sw { grid-row:1 / span 2; width:30px; height:30px; border-radius:50%; position:relative; border:1px solid rgba(255,255,255,.14); }
 #gdPlants .sw i { position:absolute; right:-3px; bottom:-3px; width:15px; height:15px; border-radius:50%; border:1.5px solid #0b0d0d; }
 #gdPlants .nm { font:500 19px/1.15 'Cormorant Garamond',Georgia,serif; }
@@ -43,7 +44,7 @@ export function createPlanter({ scene, camera, garden, heightAt, hint, lock, unl
   document.body.append(panel);
   const bar = document.createElement('div'); bar.id = 'gdTrowel'; document.body.append(bar);
   const catsEl = panel.querySelector('.cats'), listEl = panel.querySelector('.list'), footEl = panel.querySelector('.foot');
-  let cat = CATS[0][0], armed = null, open = false, spot = null, look = null, dirty = false, saveAt = 0;
+  let cat = CATS[0][0], armed = null, open = false, spot = null, look = null, dirty = false, saveAt = 0, at = -1;   // at: the row the arrows (or a d-pad) have lit
   for (const [id, label] of CATS) { const b = document.createElement('button'); b.textContent = label; b.dataset.c = id; b.onclick = () => { cat = id; draw(); }; catsEl.append(b); }
   function draw() {
     for (const b of catsEl.children) b.classList.toggle('on', b.dataset.c === cat);
@@ -54,7 +55,7 @@ export function createPlanter({ scene, camera, garden, heightAt, hint, lock, unl
       row.onclick = () => { arm(f.k); setOpen(false); lock(); };
       listEl.append(row);
     }
-    listEl.scrollTop = 0;
+    listEl.scrollTop = 0; at = -1;
     footEl.textContent = `${P.count} of ${P.max} planted · they grow as the seasons run (S) · kept in this browser`;
   }
   function setOpen(v) { open = !!v; panel.classList.toggle('on', open); if (open) { unlock(); draw(); } }
@@ -104,8 +105,18 @@ export function createPlanter({ scene, camera, garden, heightAt, hint, lock, unl
   function tap(nx, ny) { if (!armed || open || blockedNow()) return false; const g = groundAt(nx, ny); if (!g) return true; return plantHere({ x: g.x, z: g.z, c: P.check(armed, g.x, g.z) }); }
   const nameOf = k => (P.flora[k] && P.flora[k].name) || String(k).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   function dig() { if (!look) return false; const name = nameOf(look.k); const lk = look; if (P.digUp(look.id)) { if (net) net.send(lk.garden ? { p: 'gdig', d: [lk.id, lk.k, Math.round(lk.x * 100) / 100, Math.round(lk.z * 100) / 100] } : { p: 'dig', x: lk.x, z: lk.z }); dirty = true; saveAt = performance.now() + 1500; hint(`${name} dug up`, 2500); } return true; }
+  /** The list by keys: up and down the rows, left and right through the kinds, Enter takes the lit one. */
+  function listKey(code) {
+    const rows = listEl.children, n = rows.length;
+    if (code === 'ArrowLeft' || code === 'ArrowRight') { const i = CATS.findIndex(c => c[0] === cat); cat = CATS[(i + (code === 'ArrowRight' ? 1 : CATS.length - 1)) % CATS.length][0]; draw(); if (listEl.children.length) light(0); return true; }
+    if (code === 'ArrowUp' || code === 'ArrowDown') { if (n) light(at < 0 ? (code === 'ArrowDown' ? 0 : n - 1) : (at + (code === 'ArrowDown' ? 1 : n - 1)) % n); return true; }
+    if (code === 'Enter') { if (at >= 0 && rows[at]) rows[at].onclick(); return true; }
+    return false;
+  }
+  function light(i) { const rows = listEl.children; if (rows[at]) rows[at].classList.remove('at'); at = i; if (rows[at]) { rows[at].classList.add('at'); if (rows[at].scrollIntoView) rows[at].scrollIntoView({ block: 'nearest' }); } }
   function onKey(code) {
     if (blockedNow()) return false;
+    if (open && /^(Arrow|Enter)/.test(code)) return listKey(code);
     if (code === 'KeyP') { setOpen(!open); return true; }
     if (!armed) return false;
     if (code === 'KeyQ') { arm(null); hint('trowel down', 1500); return true; }

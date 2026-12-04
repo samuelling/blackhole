@@ -1,32 +1,56 @@
 // gamepad.js: a controller in the hand (PS5 DualSense, Xbox, anything the browser gives the standard layout).
 // The left stick walks, and how far you push it is how fast: a lean is a stroll, half way is the ordinary walk, all the way is a run.
-// The right stick looks. Everything else is a button doing what a key or the mouse already does, so nothing in the garden has two
-// ways of happening: a button press is sent on as that key (or as the click), and what the keys mean is decided where it always was.
-// What a button is depends on what you are doing (walking, building, planting, out in the space view): MAP below is the whole of it,
-// and the controls sheet (help.js) prints its rows from the same table.
+// The right stick looks. Everything else is a button doing what a key or the mouse already does: a button press is sent on as that
+// key (or as the click), and what the keys mean is decided where it always was. MAP below is the whole of it, and the controls sheet
+// (help.js) prints its rows from the same table.
+//
+// The layout is one idea per part of the controller, the same whatever you are doing:
+//   the triggers   what is in your hands: R2 uses it (the click, the gun's trigger, the sight), L2 is its second (a void, the aim, finer)
+//   ✕ ○            your legs: jump, crouch. (With a list or a piece of work open, ○ is "back": it closes it or puts it away.)
+//   □ △            the thing in hand's own two: reload and put down, work the fix, dig up and the list, hearting and more stone
+//   the d-pad      the tool belt: ↑ gun, → sextant, ↓ trowel, ← build. The one in your hands, pressed again, goes away; another takes its
+//                  place. (With a stone held the d-pad is the stone's: farther, nearer, tip, roll. ○ puts the work away first.)
+//   L1             held, on foot: the d-pad and the four buttons are gestures. (With a stone held, L1 and R1 turn it.)
+//   R1             held, on foot: talk, in a room
+//   the sticks     pressed: R3 vaporizes the junk you look at. L3 is left alone on foot, since half of us press it to run.
+//   Create         the space view, everywhere.   Options   the controls sheet (held: full screen).   The touch pad's click: see yourself.
+// Nothing that matters is on the PS / Guide button: the computer usually keeps that one for itself.
 //
 // Standard layout: 0 cross/A  1 circle/B  2 square/X  3 triangle/Y  4 L1  5 R1  6 L2  7 R2  8 create/view  9 options/menu
 //                  10 L3  11 R3  12-15 d-pad up down left right  16 PS/guide  17 touchpad
 const NAMES = { ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'D-pad ↑', 'D-pad ↓', 'D-pad ←', 'D-pad →', 'PS', 'Touchpad'],
   xb: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS', 'RS', 'D-pad ↑', 'D-pad ↓', 'D-pad ←', 'D-pad →', 'Guide', 'Share'] };
-// each: [button, what it sends, what to call it]. 'click' is the mouse's click; 'help' the controls sheet; a code is that key (held while the button is).
-// '+' after a code: it repeats while held (turning a stone). L2 held is Shift for whatever else is pressed.
+// each: [button, what it sends, what to call it]. 'click' is the mouse's click; 'help' the controls sheet; 'tool:x' the tool belt (main.js: belt);
+// a code is that key (held while the button is). '+' after a code: it repeats while held. A button written 'L2+n' is button n with L2 held.
+// In a build, L2 held is otherwise Shift for whatever else is pressed (finer turns).
+const LEGS = [[0, 'Space', 'jump · stand up'], [1, 'KeyC', 'crouch · hold: lie down and crawl']];
+const BELT = (gun, sextant, trowel) => [[12, 'tool:gun', gun || 'a gun: pick up the one you look at · draw yours'], [15, 'tool:sextant', sextant || 'the sextant: pick it up · take it out'],
+  [13, 'tool:trowel', trowel || 'the trowel: the plant list'], [14, 'tool:build', 'build: a stint of wall, or a free build where you stand']];
+const FOOT = [[5, 'Backquote', 'hold: talk (in a room)'], [17, 'Shift+KeyV', 'see yourself from outside']];
+const STONE = [[4, 'KeyQ', 'turn it left, an eighth'], [5, 'KeyE', 'turn it right, an eighth'], [6, 'shift', 'hold: finer turns'], [12, 'Equal+', 'farther'], [13, 'Minus+', 'nearer'], [14, 'KeyR', 'tip it'], [15, 'KeyV', 'roll it']];
 export const MAP = {
-  any: [[9, 'help', 'this sheet · held: full screen'], [10, 'Shift+KeyV', 'see yourself from outside'], [16, 'Shift+KeyG', 'the room panel']],
-  walk: [[7, 'click', 'evaporate the void you look at · lift a loose stone'], [0, 'Space', 'jump'], [6, 'KeyE', 'open a void ahead of you'], [2, 'KeyB', 'build: a stint of wall, or a free build where you stand'], [3, 'KeyP', 'the plant list'],
-    [1, 'KeyC', 'crouch · hold: lie down and crawl'], [11, 'KeyX', 'vaporize the junk you look at'], [8, 'KeyZ', 'the space view'], [12, 'Digit1', 'wave'], [13, 'Digit2', 'bow'], [14, 'Digit4', 'this way'], [15, 'Digit3', 'beckon'], [4, 'Digit5', 'nod'], [5, 'Digit6', 'arms up'], [10, 'KeyQ', 'a gun: pick up the one you look at · draw yours'], [17, 'KeyT', 'night / live time']],
-  build: [[7, 'click', 'lift the stone you look at (it hangs where you look) · set it down'], [4, 'KeyQ', 'turn it left, an eighth'], [5, 'KeyE', 'turn it right, an eighth'], [6, 'shift', 'hold: finer turns'], [12, 'Equal+', 'farther'], [13, 'Minus+', 'nearer'], [14, 'KeyR', 'tip it'], [15, 'KeyV', 'roll it'],
-    [11, 'KeyT', 'length into the wall'], [10, 'KeyC', 'on edge'], [0, 'Space', 'hold: bear down on it'], [1, 'KeyG', 'hold: pass through the other stones'], [2, 'KeyH', 'hearting'], [3, 'KeyN', 'more stone'], [8, 'Backspace', 'undo the last stone'], [17, 'KeyP', 'put the work away'], [16, 'Enter', 'twice: finish the stint']],
-  armed: [[7, 'KeyK', 'fire (hold, for the automatics)'], [6, 'KeyL', 'hold: aim'], [2, 'KeyR', 'reload'], [10, 'KeyQ', 'put the gun away · pick up the one you look at'], [0, 'Space', 'jump · stand up'],
-    [1, 'KeyC', 'crouch · hold: lie down and crawl'], [11, 'KeyX', 'vaporize the junk you look at'], [3, 'KeyP', 'the plant list'], [8, 'KeyZ', 'the space view'], [17, 'KeyT', 'night / live time']],
-  sextant: [[7, 'KeyK', 'take the sight'], [6, 'KeyL', 'hold: put it to your eye'], [2, 'KeyR', 'work the fix'], [3, 'KeyN', 'put the sextant away'], [0, 'Space', 'jump · let go of the tree'], [8, 'KeyZ', 'the space view'], [17, 'KeyT', 'night / live time']],
-  free: [[7, 'click', 'lift the piece you look at · let it go'], [4, 'KeyQ', 'turn it left, an eighth'], [5, 'KeyE', 'turn it right, an eighth'], [6, 'shift', 'hold: finer turns'], [12, 'Equal+', 'farther'], [13, 'Minus+', 'nearer'],
-    [14, 'KeyR', 'tip it'], [15, 'KeyV', 'roll it'], [11, 'KeyJ', 'stick it where the green line shows (with L2: unglue)'], [1, 'KeyG', 'hold: pass through the other pieces'], [3, 'KeyN', 'more stone'], [8, 'Backspace', 'undo'], [17, 'KeyP', 'put the work away']],
-  plant: [[7, 'click', 'plant where the ring is'], [1, 'KeyX', 'dig up the plant you look at'], [3, 'KeyP', 'the plant list'], [0, 'KeyQ', 'trowel down']],
-  space: [[8, 'KeyZ', 'back inside'], [1, 'KeyZ', 'back inside']],
+  any: [[9, 'help', 'this sheet · held: full screen'], [8, 'KeyZ', 'the space view'], [16, 'Shift+KeyG', 'the room panel (if the computer lets the button through)']],
+  walk: [[7, 'click', 'evaporate the void you look at · lift a loose stone'], [6, 'KeyE', 'open a void ahead of you'], ...LEGS, [11, 'KeyX', 'vaporize the junk you look at'], ...BELT(), ...FOOT],
+  armed: [[7, 'KeyK', 'fire (hold, for the automatics)'], [6, 'KeyL', 'hold: aim'], [2, 'KeyR', 'reload'], [3, 'Shift+KeyQ', 'put the gun down'], ...LEGS, [11, 'KeyX', 'vaporize the junk you look at'],
+    ...BELT('put the gun away · swap it for the one you look at'), ...FOOT],
+  sextant: [[7, 'KeyK', 'take the sight'], [6, 'KeyL', 'hold: put it to your eye'], [2, 'KeyR', 'work the fix'], [0, 'Space', 'jump · let go of the tree'], LEGS[1], ...BELT('', 'put the sextant away'), ...FOOT],
+  plant: [[7, 'click', 'plant where the ring is'], [2, 'KeyX', 'dig up the plant you look at'], [3, 'KeyP', 'the plant list: choose another'], ...LEGS, ...BELT('', '', 'trowel down'), ...FOOT],
+  list: [[12, 'ArrowUp+', 'up the list'], [13, 'ArrowDown+', 'down the list'], [14, 'ArrowLeft', 'the kind before'], [15, 'ArrowRight', 'the next kind'], [0, 'Enter', 'take that one: the trowel is in your hand'], [1, 'KeyP', 'close the list']],
+  build: [[7, 'click', 'lift the stone you look at (it hangs where you look) · set it down'], ...STONE, [0, 'Space', 'hold: bear down on it'], [1, 'KeyP', 'put the work away, as it stands'], ['L2+1', 'Enter', 'twice: finish the stint'],
+    [2, 'KeyH', 'hearting'], [3, 'KeyN', 'more stone'], ['L2+3', 'Backspace', 'take back the last stone'], [10, 'KeyG', 'hold: pass through the other stones'], [11, 'KeyT', 'length into the wall'], ['L2+11', 'KeyC', 'on edge']],
+  free: [[7, 'click', 'lift the piece you look at · let it go'], ...STONE, [2, 'KeyJ', 'stick it where the green line shows'], ['L2+2', 'Shift+KeyJ', 'unglue it'], [1, 'KeyP', 'put the work away'],
+    [3, 'KeyN', 'more stone'], ['L2+3', 'Backspace', 'take back the last piece'], [10, 'KeyG', 'hold: pass through the other pieces']],
+  space: [[1, 'KeyZ', 'back inside']],
+  down: [[0, 'KeyE', 'get up, here'], [1, 'KeyG', 'get up, at the gate']],   // shot down, in a room: you choose when
+  sheet: [[1, 'close', 'close the sheet']],
+  // L1 held, on foot: gestures (and two small things)
+  L1: [[12, 'Digit1', 'wave'], [13, 'Digit2', 'bow'], [15, 'Digit3', 'beckon'], [14, 'Digit4', 'this way'], [0, 'Digit5', 'nod'], [3, 'Digit6', 'arms up'], [2, 'Digit7', 'laugh'], [1, 'Digit8', 'dance'],
+    [11, 'KeyH', 'hide your name tag from the others, or show it (in a room)'], [17, 'KeyT', 'night / live time']],
 };
+const ONFOOT = { walk: 1, armed: 1, sextant: 1, plant: 1 };
 
-/** o: { context(): 'walk'|'build'|'plant'|'space', key(code, down, shift, repeat), click(), help(), start(), started(): bool, hint(text), triggerAt(): how far R2 is pulled to count (0..1) } */
+/** o: { context(): a key of MAP ('walk', 'armed', 'sextant', 'plant', 'list', 'build', 'free', 'space', 'down', 'sheet'), key(code, down, shift, repeat), click(), help(), tool(name): the tool belt,
+ *       start(), started(): bool, hint(text), full(), triggerAt(): how far R2 is pulled to count (0..1) } */
 export function createGamepad(o) {
   const was = [], rep = {}, sent = {}; let optAt = 0, index = -1, kind = 'ps', seen = false, used = false;
   const st = { mx: 0, mz: 0, mag: 0, lx: 0, ly: 0, zoom: 0, on: false };
@@ -48,23 +72,26 @@ export function createGamepad(o) {
     const curve = v => v * (0.35 + 0.65 * Math.abs(v)); st.lx = curve(rx); st.ly = curve(ry); if (rx || ry) used = true;
     st.on = used;
     if (!o.started()) { if (gp.buttons.some((q, i) => i < 4 && q.pressed) && !was.some(Boolean)) o.start(); for (let i = 0; i < gp.buttons.length; i++) was[i] = b(i); return st; }
-    const ctx = o.context(), map = (MAP[ctx] || []).concat(MAP.any), shift = b(6) && (ctx === 'build' || ctx === 'free');
+    const ctx = o.context(), map = (MAP[ctx] || []).concat(ctx === 'sheet' ? MAP.any.slice(0, 1) : MAP.any), l2 = b(6), l1 = b(4) && ONFOOT[ctx], shift = l2 && (ctx === 'build' || ctx === 'free');
     if (ctx === 'space') st.zoom = (gp.buttons[7] ? gp.buttons[7].value : 0) - (gp.buttons[6] ? gp.buttons[6].value : 0);
     if (optAt && t - optAt >= 0.5 && b(9)) { optAt = 0; if (o.full) o.full(); }   // Options held half a second: full screen
     for (let i = 0; i < gp.buttons.length; i++) {
       const down = b(i), w = !!was[i]; was[i] = down;
       if (down === w && !(down && rep[i])) continue;
-      const row = map.find(r => r[0] === i);
+      // which row: with L1 held on foot, the gesture layer's; with L2 held, a chord's ('L2+n') if this place has one; else the button's own
+      const lay = l1 && i !== 4 ? MAP.L1.find(r => r[0] === i) : null, chord = !lay && l2 ? map.find(r => r[0] === 'L2+' + i) : null, row = lay || chord || map.find(r => r[0] === i);
       if (!down) { const s = sent[i]; delete sent[i]; delete rep[i]; if (s && s.code) o.key(s.code, false, s.shift, false);
         if (i === 9 && optAt) { if (t - optAt < 0.5) o.help(); optAt = 0; }   // Options let go quickly: the sheet (held, it was full screen)
         continue; }   // what went down comes up, whatever you are doing by now
       if (!row) continue; used = true;
-      let act = row[1], sh = shift; const again = act.endsWith('+'); if (again) act = act.slice(0, -1);
+      let act = row[1], sh = shift && !chord; const again = act.endsWith('+'); if (again) act = act.slice(0, -1);
       if (act.startsWith('Shift+')) { act = act.slice(6); sh = true; }
       if (w) { if (t < rep[i]) continue; rep[i] = t + 0.13; o.key(act, true, sh, true); continue; }       // held: a repeat
-      if (act === 'click') o.click(); else if (act === 'help') optAt = t; else if (act !== 'shift') { o.key(act, true, sh, false); sent[i] = { code: act, shift: sh }; if (again) rep[i] = t + 0.32; }
+      if (act === 'click') o.click(); else if (act === 'help') optAt = t; else if (act === 'close') o.help(); else if (act.startsWith('tool:')) { if (o.tool) o.tool(act.slice(5)); } else if (act !== 'shift') { o.key(act, true, sh, false); sent[i] = { code: act, shift: sh }; if (again) rep[i] = t + 0.32; }
     }
     return st;
   }
-  return { poll, get connected() { return index >= 0; }, get pad() { const p = index >= 0 && navigator.getGamepads ? navigator.getGamepads()[index] : null; return p || null; }, get used() { return used; }, get kind() { return kind; }, names: () => NAMES[kind], MAP };
+  return { poll, get connected() { return index >= 0; }, get pad() { const p = index >= 0 && navigator.getGamepads ? navigator.getGamepads()[index] : null; return p || null; }, get used() { return used; }, get kind() { return kind; }, names: () => NAMES[kind], MAP,
+    /** A row's button, by name: 'L2 + △' for a chord. with: a layer's button to put in front (4 for the L1 layer). */
+    label(id, wth) { const N = NAMES[kind]; if (typeof id === 'string') { const m = /^L2\+(\d+)$/.exec(id); return m ? `${N[6]} + ${N[+m[1]] || 'button ' + m[1]}` : id; } return (wth != null ? N[wth] + ' + ' : '') + (N[id] || 'button ' + id); } };
 }

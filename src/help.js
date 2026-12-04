@@ -42,7 +42,7 @@ const SECTIONS = [
     K('J', 'stick it where the green line shows: it is pulled in, welded, and you hold the lot'), K('shake', 'swing it side to side, fast: it comes apart'), K('Shift+J', 'unglue it'),
     K('G', 'hold: pass through the other pieces'), K('N', 'bring a pile of stone'), K('P', 'put the build away') ] },
   { id: 'plant', title: 'Planting', rows: [
-    K('P', 'the plant list · choose one and the trowel is in your hand'), K('click', 'plant where the ring is (red: not there)'),
+    K('P', 'the plant list · choose one and the trowel is in your hand'), K('arrows', 'with the list open: up and down it, left and right through its kinds · Enter takes the one lit'), K('click', 'plant where the ring is (red: not there)'),
     K('X', 'trowel in hand: dig up the plant you are looking at · the garden\'s own plants too'), K('Q', 'trowel down') ] },
   { id: 'space', title: 'The space view', rows: [
     K('Z', 'go out, and come back inside'), K('drag', 'turn the view round the bubble'), K('wheel', 'nearer / farther') ] },
@@ -93,10 +93,18 @@ export function createHelp(o) {
   function render() {
     const now = o.context ? o.context() : new Set(), pd = o.pad ? o.pad() : null; let list = (o.isTouch ? TOUCH : SECTIONS).slice();
     if (pd) {   // a controller is connected: its buttons, from the same table it is read by (gamepad.js)
-      const N = pd.names(), M = pd.MAP, rows = k => M[k].map(r => K(N[r[0]] || 'button ' + r[0], r[2]));
-      const pads = [{ id: 'pad', title: 'Controller', note: 'Its buttons do what the keys do, by what you are doing. It rumbles (Settings → Garden → Controller); a DualSense connected there also gets each gun’s trigger pull, your glow on its light bar, and its touch pad: with a stone in hand, a finger up and down sends it farther or nearer, across turns it, two fingers tip and roll it (Chrome or Edge on a computer).', rows: [K('left stick', 'walk · a lean strolls, half way is the ordinary walk, all the way runs'), K('right stick', 'look'), ...rows('any')], now: true },
-        { id: 'pad-walk', title: 'Controller: walking', rows: rows('walk'), now: now.has('walk') }, { id: 'pad-build', title: 'Controller: building a wall', rows: rows('build'), now: now.has('wall') }, { id: 'pad-free', title: 'Controller: free builds (Ultrahand)', rows: rows('free'), now: now.has('free') }, { id: 'pad-armed', title: 'Controller: with a gun', rows: rows('armed'), now: false },
-        { id: 'pad-plant', title: 'Controller: planting', rows: rows('plant'), now: now.has('plant') }, { id: 'pad-space', title: 'Controller: the space view', rows: [K('right stick', 'turn the view round the bubble'), K(N[6], N[7], 'farther / nearer'), ...rows('space')], now: now.has('space') }];
+      const N = pd.names(), M = pd.MAP, rows = (k, wth) => M[k].map(r => K(pd.label(r[0], wth), r[2]));
+      const stone = ' A DualSense connected in Settings → Garden → Controller also gives the touch pad: a finger up and down sends the stone farther or nearer, across turns it, two fingers tip and roll it.';
+      const pads = [{ id: 'pad', title: 'Controller', note: 'One idea for each part of it, whatever you are doing. The triggers are what is in your hands: R2 uses it, L2 is its second. ✕ and ○ are your legs (with a list or a piece of work open, ○ is “back”). □ and △ belong to the thing in hand. The d-pad is the tool belt: gun up, sextant right, trowel down, build left; the one you hold, pressed again, goes away. Hold L1 for gestures. It rumbles (Settings → Garden → Controller), and a DualSense connected there also gets each gun’s trigger pull and your glow on its light bar.',
+        rows: [K('left stick', 'walk · a lean strolls, half way is the ordinary walk, all the way runs'), K('right stick', 'look · with this sheet up: read down it'), ...rows('any')], now: true },
+        { id: 'pad-walk', title: 'Controller: walking, hands empty', rows: rows('walk'), now: now.has('walk') && !now.has('stars') && !now.has('armed') },
+        { id: 'pad-gest', title: 'Controller: gestures (hold ' + N[4] + ', on foot)', rows: rows('L1', 4), now: now.has('walk') || now.has('plant') },
+        { id: 'pad-armed', title: 'Controller: with a gun', note: 'Shot down, in a room: ' + N[0] + ' gets you up where you lie, ' + N[1] + ' at the gate.', rows: rows('armed'), now: now.has('armed') },
+        { id: 'pad-stars', title: 'Controller: with the sextant', rows: rows('sextant'), now: now.has('stars') },
+        { id: 'pad-plant', title: 'Controller: planting', note: 'With the list open: the d-pad goes up and down it and across its kinds, ' + N[0] + ' takes the one lit, ' + N[1] + ' closes it.', rows: rows('plant'), now: now.has('plant') },
+        { id: 'pad-build', title: 'Controller: building a wall', note: 'With a stone work open the d-pad and the bumpers are the stone’s.' + stone, rows: rows('build'), now: now.has('wall') },
+        { id: 'pad-free', title: 'Controller: free builds (Ultrahand)', note: 'As at the wall, with glue.', rows: rows('free'), now: now.has('free') },
+        { id: 'pad-space', title: 'Controller: the space view', rows: [K('right stick', 'turn the view round the bubble'), K(N[6], N[7], 'farther / nearer'), ...rows('space')], now: now.has('space') }];
       for (const q of pads) if (q.now) now.add(q.id);
       list = pd.used ? pads.concat(list) : list.concat(pads);
     }
@@ -117,5 +125,5 @@ export function createHelp(o) {
     else if (isOpen && e.code === 'Escape') { e.stopImmediatePropagation(); close(); }
     else if (isOpen && !/^(Shift|Control|Alt|Meta)/.test(e.code)) e.stopImmediatePropagation();   // with the sheet up, keys do nothing in the garden
   }, true);
-  return { open, close, toggle() { isOpen ? close() : open(); }, get isOpen() { return isOpen; }, sections: SECTIONS, touch: TOUCH };
+  return { open, close, toggle() { isOpen ? close() : open(); }, get isOpen() { return isOpen; }, scroll(d) { const s = el.querySelector('.sheet'); if (s) s.scrollTop += d; }, sections: SECTIONS, touch: TOUCH };
 }
