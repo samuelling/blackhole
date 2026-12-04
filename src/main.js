@@ -9,6 +9,8 @@ import { makeLayout, createGarden, loadAssets, MAP, WATER_Y } from './garden.js'
 import { createDrawer, to01, from01 } from './settings.js';
 import { createBody } from './body.js';
 import { createHelp } from './help.js';
+import { createPadMap } from './padmap.js';
+import { createPadCursor } from './padcursor.js';
 import { loadMotion, EMOTES } from './motion.js';
 import { createGamepad } from './gamepad.js';
 import { createTouchUI } from './touchui.js';
@@ -1158,14 +1160,14 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-let padLast = false;   // the controller was the last thing in use (a real key or the mouse takes that back): which legend the wall shows
-addEventListener('keydown', e => { if (e.isTrusted) padLast = false; }, true); addEventListener('mousedown', () => { padLast = false; }, true);
+let padmap = null, padcur = null, padLast = false;   // the controller was the last thing in use (a real key or the mouse takes that back): which legend the wall shows
+addEventListener('keydown', e => { if (e.isTrusted) padLast = false; }, true); addEventListener('mousedown', e => { if (e.isTrusted) padLast = false; }, true); addEventListener('mousemove', e => { if (e.isTrusted && (e.movementX || e.movementY)) padLast = false; }, true);
 // at the wall: while a stint is open these keys belong to the stone in hand, and not to voids, seasons or replanting
 const WALL_KEYS = new Set(['KeyQ', 'KeyE', 'KeyR', 'KeyV', 'KeyT', 'KeyC', 'KeyH', 'KeyG', 'KeyJ', 'Space', 'Backspace', 'Enter', 'KeyP', 'KeyN', 'Minus', 'Equal']);
 let help = null;
 const wallKey = (e, down) => {
   if (!started || e.metaKey || e.ctrlKey || e.altKey) return; const t = e.target; if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT')) return;
-  if (help && help.isOpen) return;   // the controls sheet is up: keys are for reading it
+  if ((help && help.isOpen) || (padmap && padmap.isOpen)) return;   // the controls sheet (or the controller's map) is up: keys are for reading it
   if (down && e.code === 'KeyB' && !e.repeat) { e.stopImmediatePropagation(); beginStint(); return; }
   if (!walling.busy || !WALL_KEYS.has(e.code)) return;
   if (!(down && e.repeat && !/Key[QE]/.test(e.code))) walling.onKey(e.code, down, e.shiftKey);
@@ -1209,9 +1211,9 @@ canvas.addEventListener('contextmenu', e => { if ((arms && arms.armed) || (nav &
 let padAim = false, lastPace = 0;
 const modeNow = () => spaceOn ? 'space' : walling.busy ? (walling.active && walling.active.free ? 'free' : 'build') : (planter.open || planter.armed) ? 'plant' : nav && nav.out ? 'sextant' : arms && arms.armed ? 'armed' : 'walk';
 const sendKey = (code, down, shift, repeat) => { padLast = true; dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase(), shiftKey: !!shift, repeat: !!repeat, bubbles: true, cancelable: true })); };
-const padClick = () => { padLast = true; if (help && help.isOpen) { help.close(); return; } if (drawer && drawer.isOpen) { drawer.close(); return; } act(0); };
+const padClick = () => { padLast = true; if (padmap && padmap.isOpen) { padmap.close(); return; } if (help && help.isOpen) { help.close(); return; } if (drawer && drawer.isOpen) { drawer.close(); return; } act(0); };
 // the controller reads three places finer than the rest do: the controls sheet when it is up, the plant list when that is, and lying shot
-const padMode = () => help && help.isOpen ? 'sheet' : sphere && sphere.isOpen ? 'brodie' : spaceOn ? 'space' : arms && arms.down ? 'down' : planter.open ? 'list' : modeNow();
+const padMode = () => padmap && padmap.isOpen ? 'map' : padcur && padcur.on ? 'pointer' : help && help.isOpen ? 'sheet' : sphere && sphere.isOpen ? 'brodie' : spaceOn ? 'space' : arms && arms.down ? 'down' : planter.open ? 'list' : modeNow();
 /** The tool belt (the controller's d-pad): a gun, the sextant, the trowel, a build. One thing in your hands at a time: taking one out
  *  puts the others away first, and the one you hold, asked for again, goes away. (The keys Q N P B are as they were.) */
 function belt(tool) {
@@ -1228,7 +1230,8 @@ function belt(tool) {
 }
 const pad = createGamepad({ started: () => started, start: () => { padLast = true; enterGarden(); },
   brodie: () => { padLast = true; if (!sphere) return; if (sphere.isOpen) sphere.close(); else if (!sphere.takeOffer()) sphere.open(); }, hint: t => setHint(t, 6000), context: padMode, key: sendKey, click: padClick, tool: belt,
-  help: () => { if (help) help.toggle(); }, full: () => toggleFull(), triggerAt: () => feel.trigAt });
+  help: () => { if (padcur && padcur.on) pointerAway(); if (help && help.isOpen) help.close(); else if (padmap) padmap.toggle(); }, map: a => { if (padmap) padmap.act(a); },
+  ptr: a => { padLast = true; if (!padcur) return; if (a === 'open') padcur.open(); else if (a === 'close') pointerAway(); else if (a === 'click') { if (!padcur.click()) setHint('the pointer is for what is on the screen: Settings, the buttons along the bottom · ○ puts it away', 3500); } else padcur.nudge(a === 'more' ? 1 : -1); }, full: () => toggleFull(), triggerAt: () => feel.trigAt });
 // what the controller in your hands feels (haptics.js): rumble through the browser, and on a DualSense opened over WebHID the triggers'
 // resistance and the light bar too. The game says what happened (a shot, a landing, a hit, the strain of a stone); stepFeel turns the rest
 // of the state (the gun in hand, what's in its magazine, your suit's glow) into the triggers and the light every frame.
@@ -1948,16 +1951,18 @@ function update(dt, t) {
   }
   const byKey = mx !== 0 || mz !== 0, pd = pad.poll(dt, t);
   if (pd.mag > 0 || pd.lx || pd.ly) padLast = true;
+  if (!padmapSeen) padmapFirst();
+  if (padcur) { if (padcur.on) padcur.update(dt, pd.mag > 0 ? pd.mx * pd.mag : 0, pd.mag > 0 ? -pd.mz * pd.mag : 0, pd.ly); else if (padLast && !(padmap && padmap.isOpen) && ((drawer && drawer.isOpen) || (multi && multi.isOpen))) padcur.open(); }
   if (started && !spaceOn) {
     for (const o of touches.values()) if (o.type === 'move') { mx += (o.x - o.x0) / 110; mz -= (o.y - o.y0) / 110; }
-    if (pd.mag > 0 && !(help && help.isOpen)) { mx += pd.mx * pd.mag; mz += pd.mz * pd.mag; }
+    if (pd.mag > 0 && !(help && help.isOpen) && !(padmap && padmap.isOpen) && !(padcur && padcur.on)) { mx += pd.mx * pd.mag; mz += pd.mz * pd.mag; }
   }
   // the controller's right stick looks (and turns the space view; its triggers bring that nearer and farther)
-  if (started && (pd.lx || pd.ly || pd.zoom) && !(help && help.isOpen)) {
+  if (started && (pd.lx || pd.ly || pd.zoom) && !(help && help.isOpen) && !(padmap && padmap.isOpen) && !(padcur && padcur.on)) {
     if (spaceOn) { orbitBy(pd.lx * 430 * dt, pd.ly * 430 * dt); if (pd.zoom) { orbit.dist = Math.max(150, Math.min(620, orbit.dist * Math.exp(-pd.zoom * 1.2 * dt))); orbit.idle = 0; } }
     else { const k = lookK(); yaw -= pd.lx * 2.9 * k * dt; pitch = Math.max(-1.45, Math.min(1.35, pitch - pd.ly * 2.1 * k * dt)); }
   }
-  if (help && help.isOpen && pd.ly) help.scroll(pd.ly * 1100 * dt);   // with the controls sheet up, the right stick reads down it
+  if (help && help.isOpen && pd.ly && !(padcur && padcur.on)) help.scroll(pd.ly * 1100 * dt);   // with the controls sheet up, the right stick reads down it
   if (pd.on !== padAim) { padAim = pd.on; if (padAim) $('aim').classList.add('on'); }   // a controller has no pointer to lock: the aim point shows once it is in use
   // keys walk, and run with Shift; a stick or a thumb goes at whatever pace it is pushed to
   const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
@@ -2253,6 +2258,16 @@ $('bSettings').before(bFull);
 // "Go full screen when I start" (Settings → Graphics): at the first real click or key of a visit, since a browser allows it only then
 if (fsOk) { const go = e => { if (!e.isTrusted) return; removeEventListener('pointerup', go, true); removeEventListener('keydown', go, true); if (S.fullStart && !fsEl() && !TEST) toggleFull(true); };
   addEventListener('pointerup', go, true); addEventListener('keydown', go, true); }
+// the controller's own: a drawing of it with each button's job beside it (padmap.js). Options opens it; it comes up by itself the first
+// time a controller is used in a garden, once you are standing in it, and never again on its own
+padmap = createPadMap({ pad, context: () => { const k = modeNow(); return arms && arms.down ? 'armed' : k; }, sheet: () => { if (help) help.open(); }, pointer: () => padcur.open() });
+// and a pointer for it (padcursor.js), for what was made for a mouse: □ with empty hands, or from the map. It comes out by itself when
+// Settings or the room panel opens with the controller in use; ○ puts it away and closes them.
+padcur = createPadCursor({ game: canvas });
+function pointerAway() { padcur.close(); if (drawer && drawer.isOpen) drawer.close(); if (multi && multi.isOpen) multi.close(); if (help && help.isOpen) help.close(); }
+let padmapSeen = QS.has('test') || QS.has('nopadmap'); try { padmapSeen = padmapSeen || !!localStorage.getItem('gd.padmap'); } catch (e) { /* no storage: it shows each visit */ }
+function padmapFirst() { if (padmapSeen || !padLast || !started || spaceOn || spaceT > 0.02 || (film && film.active) || (help && help.isOpen) || (sphere && sphere.isOpen) || walling.busy || planter.open) return;
+  padmapSeen = true; try { localStorage.setItem('gd.padmap', '1'); } catch (e) { /* as above */ } padmap.open(); }
 // every control on one sheet (help.js): ? opens it on what you are doing now
 help = createHelp({ isTouch, ready: () => started, pad: () => pad.connected ? pad : null,
   context: () => { const c = new Set(); if (spaceOn) c.add('space'); else if (walling.busy) c.add(walling.active && walling.active.free ? 'free' : 'wall'); else if (planter.open || planter.armed) c.add('plant'); else { c.add('walk'); c.add('gesture'); c.add('voids'); }
@@ -2373,4 +2388,4 @@ window.__umbra = { // debug handle
   collapse(i, hold) { const v = voidSlots[i]; if (!v) return false; collapseVoid(v); if (hold != null) v.evap.hold = hold; return true; }, reformQ,
   setHour(h) { manualHour = h; timeMode = 'manual'; refreshTimeUI(); }, voidSlots, player, body, S, WX, G, GPU, garden, renderer, doy: d => jumpToDoy(d),
   weather(o) { S.weather = 'set'; Object.assign(S, o); const T = weatherTarget(); Object.assign(WX, T); snowAcc = S.snowGround; wetAcc = o.wet != null ? o.wet : (S.rain > 0 ? 1 : 0); },   // headless testing: set the weather at once
-  get started() { return started; }, set view(v) { yaw = v[0]; pitch = v[1]; }, get arms() { return arms; }, get nav() { return nav; }, get film() { return film; }, get sphere() { return sphere; }, get worlds() { return worlds; }, gardenWorld, get climb() { return climb && { h: climb.h, top: climb.T.top, th: climb.th }; }, get jumpY() { return jumpY; }, get stance() { return stance; }, set stance(n) { setStance(n, true); }, forceStart() { started = true; spaceOn = false; spaceT = 0; titleK = 0; $('aim').style.visibility = ''; bSpace.textContent = 'space view'; document.body.classList.add('ready'); $('intro').classList.add('gone'); } };
+  get started() { return started; }, set view(v) { yaw = v[0]; pitch = v[1]; }, get arms() { return arms; }, get nav() { return nav; }, get film() { return film; }, get padmap() { return padmap; }, get padcur() { return padcur; }, get drawer() { return drawer; }, get sphere() { return sphere; }, get worlds() { return worlds; }, gardenWorld, get climb() { return climb && { h: climb.h, top: climb.T.top, th: climb.th }; }, get jumpY() { return jumpY; }, get stance() { return stance; }, set stance(n) { setStance(n, true); }, forceStart() { started = true; spaceOn = false; spaceT = 0; titleK = 0; $('aim').style.visibility = ''; bSpace.textContent = 'space view'; document.body.classList.add('ready'); $('intro').classList.add('gone'); } };

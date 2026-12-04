@@ -8,13 +8,13 @@
 //   the triggers   what is in your hands: R2 uses it (the click, the gun's trigger, the sight), L2 is its second (a void, the aim, finer)
 //   ✕ ○            your legs: jump, crouch. (With a list or a piece of work open, ○ is "back": it closes it or puts it away.)
 //   □ △            the thing in hand's own two: reload and put down, work the fix, dig up and the list, hearting and more stone
-//                  (with nothing in hand, △ is Brodie: his lessons, or yes to what he is offering)
+//                  (with nothing in hand, △ is Brodie: his lessons, or yes to what he is offering; □ is the pointer, for what was made for a mouse)
 //   the d-pad      the tool belt: ↑ gun, → sextant, ↓ trowel, ← build. The one in your hands, pressed again, goes away; another takes its
 //                  place. (With a stone held the d-pad is the stone's: farther, nearer, tip, roll. ○ puts the work away first.)
 //   L1             held, on foot: the d-pad and the four buttons are gestures, R3 sees yourself, Create is night. (With a stone held, L1 and R1 turn it.)
 //   R1             held, on foot: talk, in a room
 //   the sticks     pressed: R3 vaporizes the junk you look at. L3 is left alone on foot, since half of us press it to run.
-//   Create         the space view, everywhere.   Options   the controls sheet (held: full screen).   The touch pad's click: see yourself.
+//   Create         the space view, everywhere.   Options   the control map (padmap.js; held: full screen).   The touch pad's click: see yourself.
 // Nothing that matters is on the PS / Guide button: the computer usually keeps that one for itself.
 //
 // Standard layout: 0 cross/A  1 circle/B  2 square/X  3 triangle/Y  4 L1  5 R1  6 L2  7 R2  8 create/view  9 options/menu
@@ -30,8 +30,8 @@ const BELT = (gun, sextant, trowel) => [[12, 'tool:gun', gun || 'a gun: pick up 
 const FOOT = [[5, 'Backquote', 'hold: talk (in a room)'], [17, 'Shift+KeyV', 'see yourself from outside']];
 const STONE = [[4, 'KeyQ', 'turn it left, an eighth'], [5, 'KeyE', 'turn it right, an eighth'], [6, 'shift', 'hold: finer turns'], [12, 'Equal+', 'farther'], [13, 'Minus+', 'nearer'], [14, 'KeyR', 'tip it'], [15, 'KeyV', 'roll it']];
 export const MAP = {
-  any: [[9, 'help', 'this sheet · held: full screen'], [8, 'KeyZ', 'the space view'], [16, 'Shift+KeyG', 'the room panel (if the computer lets the button through)']],
-  walk: [[7, 'click', 'evaporate the void you look at · lift a loose stone'], [6, 'KeyE', 'open a void ahead of you'], ...LEGS, [11, 'KeyX', 'vaporize the junk you look at'], [3, 'brodie', 'Brodie: what he can teach · “yes” to what he is offering'], ...BELT(), ...FOOT],
+  any: [[9, 'help', 'the control map · held: full screen'], [8, 'KeyZ', 'the space view'], [16, 'Shift+KeyG', 'the room panel (if the computer lets the button through)']],
+  walk: [[7, 'click', 'evaporate the void you look at · lift a loose stone'], [6, 'KeyE', 'open a void ahead of you'], ...LEGS, [11, 'KeyX', 'vaporize the junk you look at'], [3, 'brodie', 'Brodie: what he can teach · “yes” to what he is offering'], [2, 'ptr:open', 'the pointer: Settings, the room, anything on screen made for a mouse'], ...BELT(), ...FOOT],
   armed: [[7, 'KeyK', 'fire (hold, for the automatics)'], [6, 'KeyL', 'hold: aim'], [2, 'KeyR', 'reload'], [3, 'Shift+KeyQ', 'put the gun down'], ...LEGS, [11, 'KeyX', 'vaporize the junk you look at'],
     ...BELT('put the gun away · swap it for the one you look at'), ...FOOT],
   sextant: [[7, 'KeyK', 'take the sight'], [6, 'KeyL', 'hold: put it to your eye'], [2, 'KeyR', 'work the fix'], [0, 'Space', 'jump · let go of the tree'], LEGS[1], ...BELT('', 'put the sextant away'), ...FOOT],
@@ -44,6 +44,9 @@ export const MAP = {
   space: [[1, 'KeyZ', 'back inside']],
   down: [[0, 'KeyE', 'get up, here'], [1, 'KeyG', 'get up, at the gate']],   // shot down, in a room: you choose when
   sheet: [[1, 'close', 'close the sheet']],
+  map: [[4, 'map:prev', 'the thing before'], [5, 'map:next', 'the next thing'], [14, 'map:prev', 'the thing before'], [15, 'map:next', 'the next thing'], [1, 'map:close', 'close the map'], [3, 'map:sheet', 'every control, written out'], [2, 'map:pointer', 'the pointer: Settings and the rest']],   // the control map (padmap.js)
+  // the pointer out (padcursor.js): the left stick moves it, the right stick scrolls what is under it
+  pointer: [[0, 'ptr:click', 'press what the pointer is on'], [7, 'ptr:click', 'press what the pointer is on'], [1, 'ptr:close', 'put the pointer away, and close what was open'], [14, 'ptr:less+', 'a slider under it: down a little'], [15, 'ptr:more+', 'a slider under it: up a little']],
   brodie: [[14, 'ArrowLeft', 'along his buttons'], [15, 'ArrowRight', 'along his buttons'], [12, 'ArrowUp', 'along his buttons'], [13, 'ArrowDown', 'along his buttons'], [0, 'Enter', 'press the one lit'], [1, 'brodie', 'close him'], [3, 'brodie', 'close him']],
   // L1 held, on foot: gestures, and three small things (seeing yourself is here as well as on the touch pad, for the controllers without one)
   L1: [[12, 'Digit1', 'wave'], [13, 'Digit2', 'bow'], [15, 'Digit3', 'beckon'], [14, 'Digit4', 'this way'], [0, 'Digit5', 'nod'], [3, 'Digit6', 'arms up'], [2, 'Digit7', 'laugh'], [1, 'Digit8', 'dance'],
@@ -51,12 +54,12 @@ export const MAP = {
 };
 const ONFOOT = { walk: 1, armed: 1, sextant: 1, plant: 1 };
 
-/** o: { context(): a key of MAP ('walk', 'armed', 'sextant', 'plant', 'list', 'build', 'free', 'space', 'down', 'sheet', 'brodie'), key(code, down, shift, repeat), click(), help(), tool(name): the tool belt, brodie(),
+/** o: { context(): a key of MAP ('walk', 'armed', 'sextant', 'plant', 'list', 'build', 'free', 'space', 'down', 'sheet', 'map', 'pointer', 'brodie'), key(code, down, shift, repeat), click(), help(), tool(name): the tool belt, brodie(), map(what), ptr(what): the pointer,
  *       start(), started(): bool, hint(text), full(), triggerAt(): how far R2 is pulled to count (0..1) } */
 export function createGamepad(o) {
   const was = [], rep = {}, sent = {}; let optAt = 0, index = -1, kind = 'ps', seen = false, used = false;
   const st = { mx: 0, mz: 0, mag: 0, lx: 0, ly: 0, zoom: 0, on: false };
-  addEventListener('gamepadconnected', e => { index = e.gamepad.index; kind = /xbox|xinput|microsoft/i.test(e.gamepad.id) ? 'xb' : 'ps'; if (!seen) { seen = true; o.hint && o.hint(`controller connected · ${NAMES[kind][9]} for its controls`); } });
+  addEventListener('gamepadconnected', e => { index = e.gamepad.index; kind = /xbox|xinput|microsoft/i.test(e.gamepad.id) ? 'xb' : 'ps'; if (!seen) { seen = true; o.hint && o.hint(`controller connected · ${NAMES[kind][9]}: the map of its controls`); } });
   addEventListener('gamepaddisconnected', e => { if (e.gamepad.index === index) { index = -1; release(); } });
   function release() { for (const k of Object.keys(sent)) { const s = sent[k]; delete sent[k]; if (s.code) o.key(s.code, false, s.shift, false); } was.length = 0; }
   const dead = (x, y, d) => { const m = Math.hypot(x, y); if (m < d) return [0, 0, 0]; const k = Math.min(1, (m - d) / (1 - d)); return [x / m * k, y / m * k, k]; };
@@ -74,7 +77,7 @@ export function createGamepad(o) {
     const curve = v => v * (0.35 + 0.65 * Math.abs(v)); st.lx = curve(rx); st.ly = curve(ry); if (rx || ry) used = true;
     st.on = used;
     if (!o.started()) { if (gp.buttons.some((q, i) => i < 4 && q.pressed) && !was.some(Boolean)) o.start(); for (let i = 0; i < gp.buttons.length; i++) was[i] = b(i); return st; }
-    const ctx = o.context(), map = (MAP[ctx] || []).concat(ctx === 'sheet' ? MAP.any.slice(0, 1) : MAP.any), l2 = b(6), l1 = b(4) && ONFOOT[ctx], shift = l2 && (ctx === 'build' || ctx === 'free');
+    const ctx = o.context(), map = (MAP[ctx] || []).concat(ctx === 'sheet' || ctx === 'map' || ctx === 'pointer' ? MAP.any.slice(0, 1) : MAP.any), l2 = b(6), l1 = b(4) && ONFOOT[ctx], shift = l2 && (ctx === 'build' || ctx === 'free');
     if (ctx === 'space') st.zoom = (gp.buttons[7] ? gp.buttons[7].value : 0) - (gp.buttons[6] ? gp.buttons[6].value : 0);
     if (optAt && t - optAt >= 0.5 && b(9)) { optAt = 0; if (o.full) o.full(); }   // Options held half a second: full screen
     for (let i = 0; i < gp.buttons.length; i++) {
@@ -88,8 +91,8 @@ export function createGamepad(o) {
       if (!row) continue; used = true;
       let act = row[1], sh = shift && !chord; const again = act.endsWith('+'); if (again) act = act.slice(0, -1);
       if (act.startsWith('Shift+')) { act = act.slice(6); sh = true; }
-      if (w) { if (t < rep[i]) continue; rep[i] = t + 0.13; o.key(act, true, sh, true); continue; }       // held: a repeat
-      if (act === 'click') o.click(); else if (act === 'help') optAt = t; else if (act === 'close') o.help(); else if (act === 'brodie') { if (o.brodie) o.brodie(); } else if (act.startsWith('tool:')) { if (o.tool) o.tool(act.slice(5)); } else if (act !== 'shift') { o.key(act, true, sh, false); sent[i] = { code: act, shift: sh }; if (again) rep[i] = t + 0.32; }
+      if (w) { if (t < rep[i]) continue; rep[i] = t + 0.13; if (act.startsWith('ptr:')) { if (o.ptr) o.ptr(act.slice(4)); } else o.key(act, true, sh, true); continue; }       // held: a repeat
+      if (act === 'click') o.click(); else if (act === 'help') optAt = t; else if (act === 'close') o.help(); else if (act === 'brodie') { if (o.brodie) o.brodie(); } else if (act.startsWith('map:')) { if (o.map) o.map(act.slice(4)); } else if (act.startsWith('ptr:')) { if (o.ptr) o.ptr(act.slice(4)); if (again) rep[i] = t + 0.4; } else if (act.startsWith('tool:')) { if (o.tool) o.tool(act.slice(5)); } else if (act !== 'shift') { o.key(act, true, sh, false); sent[i] = { code: act, shift: sh }; if (again) rep[i] = t + 0.32; }
     }
     return st;
   }
