@@ -187,11 +187,11 @@ export function createSphere(o) {
 
   // his voice: the browser's own (free, a little robotic), or Brodie's (an ElevenLabs voice, through the sphere Worker), which falls
   // back to the browser's if the Worker isn't there
-  let audioEl = null, voiceDown = false, voiceFx = null, voiceSrc = null;
+  let audioEl = null, voiceDown = -1e9, voiceFx = null, voiceSrc = null;   // (voiceDown: when his own voice last failed; the browser's stands in for a minute, then his is tried again)
   function browserSay(text) { if (!window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.pitch = 1.3; u.volume = 0.85; speechSynthesis.speak(u); } catch (e) {} }
   async function speak(text) {
     const v = o.voice ? o.voice() : 'off'; if (!text || v === 'off') return;
-    if (v === 'brodie' && o.chatUrl && !voiceDown) {
+    if (v === 'brodie' && o.chatUrl && performance.now() - voiceDown > 60000) {
       try {
         const r = await fetch(o.chatUrl + '/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 400) }) });
         if (!r.ok) throw new Error('speak ' + r.status);
@@ -203,7 +203,7 @@ export function createSphere(o) {
         }
         const url = URL.createObjectURL(await r.blob()); if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
         audioEl = new Audio(url); audioEl.volume = 0.9; await audioEl.play(); return;
-      } catch (e) { voiceDown = true; }
+      } catch (e) { voiceDown = performance.now(); }
     }
     browserSay(text);
   }
