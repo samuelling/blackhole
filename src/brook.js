@@ -81,7 +81,7 @@ export function makeBrook(base, edgeR, CENTRE) {
   let quiet = n - 1; for (let i = 8; i < n - 8; i++) if ((WY[i - 8] - WY[i + 8]) / (S[i + 8] - S[i - 8]) > 0.02) { quiet = i - 12; break; }
   const e = n - 1, fall = { x: X[e], z: Z[e], y: WY[e], tx: TX[e], tz: TZ[e], hw: HW[e] };
   /** For the sound: metres to the nearest running water, and to the fall. */
-  function range(x, z) { let m = 1e9; for (let i = 0; i < n; i += 3) { const d = (X[i] - x) * (X[i] - x) + (Z[i] - z) * (Z[i] - z); if (d < m) m = d; } return { stream: Math.sqrt(m), fall: Math.hypot(fall.x - x, fall.z - z) }; }
+  function range(x, z) { let m = 1e9, at = 0; for (let i = 0; i < n; i += 3) { const d = (X[i] - x) * (X[i] - x) + (Z[i] - z) * (Z[i] - z); if (d < m) { m = d; at = i; } } return { stream: Math.sqrt(m), fall: Math.hypot(fall.x - x, fall.z - z), sx: X[at], sy: WY ? WY[at] : 0, sz: Z[at] }; }
   return { POND, pondR, pondY, n, X, Z, TX, TZ, HW, BW, WY, DEP, S, decks, fall, quiet, carve, edge, bank, onDeck, range };
 }
 

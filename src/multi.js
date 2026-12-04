@@ -410,7 +410,7 @@ export function createMulti(o) {
     skyT -= dt;
     if (skyT <= 0) { skyT = 3; if (isHost(room.id) && room.peers.size && o.getSky) room.send({ k: 'sky', ...o.getSky() }); }
     // the listener is your head
-    const ctx = vOut && o.audio().ctx;
+    const ctx = vOut && !o.audio().spatial && o.audio().ctx;   // (main.js sets the listener every frame now: spatial.js; this is only for when it has not)
     if (ctx) {
       const L = ctx.listener; camera.getWorldDirection(_f); _u.set(0, 1, 0).applyQuaternion(camera.quaternion);
       if (L.positionX) { L.positionX.value = camera.position.x; L.positionY.value = camera.position.y; L.positionZ.value = camera.position.z;

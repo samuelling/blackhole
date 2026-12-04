@@ -5,8 +5,11 @@
 const rnd = (a, b) => a + (b - a) * Math.random();
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
-export function createMeadow(c, dest) {
+/** sp: the spatial helper (spatial.js), or nothing; perch(d): a place for a bird to sing from, [x, y, z] (d: 1 near and loud, 0 far), or nothing. */
+export function createMeadow(c, dest, { sp = null, perch = null } = {}) {
   const out = c.createGain(); out.gain.value = 0.9; out.connect(dest);
+  // the brook and the fall each sound from where they are (the nearest of the brook; the lip of the fall): main.js says where
+  const brookAt = sp ? sp.spot(out, 0, 0, 0, { rolloff: 0 }) : out, fallAt = sp ? sp.spot(out, 0, 0, 0, { rolloff: 0 }) : out;
   const noise = kind => {
     const len = c.sampleRate * 6, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     let last = 0, b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
@@ -17,11 +20,11 @@ export function createMeadow(c, dest) {
     return buf;
   };
   const brown = noise('brown'), pink = noise('pink');
-  const loop = (buf, type, freq, q, gain) => { const src = c.createBufferSource(); src.buffer = buf; src.loop = true; const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-    const g = c.createGain(); g.gain.value = gain; src.connect(f); f.connect(g); g.connect(out); src.start(0, Math.random() * 5); return { f, g }; };
+  const loop = (buf, type, freq, q, gain, to = out) => { const src = c.createBufferSource(); src.buffer = buf; src.loop = true; const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); g.gain.value = gain; src.connect(f); f.connect(g); g.connect(to); src.start(0, Math.random() * 5); return { f, g }; };
   const wind = loop(brown, 'lowpass', 420, 0.5, 0.1), hiss = loop(pink, 'bandpass', 4200, 0.5, 0.01), leaves = loop(pink, 'bandpass', 1800, 0.8, 0.006);
   // running water: the brook is a band of bright noise that flutters, the fall a broad low roar; both come up as you come near
-  const babble = loop(pink, 'bandpass', 1900, 0.9, 0), roar = loop(brown, 'lowpass', 1100, 0.4, 0), roarHi = loop(pink, 'highpass', 900, 0.5, 0);
+  const babble = loop(pink, 'bandpass', 1900, 0.9, 0, brookAt), roar = loop(brown, 'lowpass', 1100, 0.4, 0, fallAt), roarHi = loop(pink, 'highpass', 900, 0.5, 0, fallAt);
   { const l1 = c.createOscillator(), l2 = c.createOscillator(), g1 = c.createGain(), g2 = c.createGain(); l1.frequency.value = 5.3; l2.frequency.value = 8.9; g1.gain.value = 380; g2.gain.value = 260;
     l1.connect(g1); l2.connect(g2); g1.connect(babble.f.frequency); g2.connect(babble.f.frequency); l1.start(); l2.start(); }
   const S = { day: 0, wind: 0.3, rain: 0, doy: 165, on: true };
@@ -40,7 +43,13 @@ export function createMeadow(c, dest) {
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + Math.min(0.03, dur * 0.3)); g.gain.setValueAtTime(gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0, t + dur);
     o.connect(g); g.connect(to); o.start(t); o.stop(t + dur + 0.02);
   }
-  const birdOut = (pan, dist) => { const g = c.createGain(); g.gain.value = 0.1 * dist; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000 + 6000 * dist; const p = panner(pan); g.connect(lp); lp.connect(p); p.connect(out); return g; };
+  // a bird sings from a place: a tree near you if there is one (the louder the call, the nearer the tree), else somewhere round about;
+  // it stays there while it sings, so turning your head turns it
+  const birdOut = (pan, dist) => { const g = c.createGain(); g.gain.value = 0.1 * dist; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000 + 6000 * dist; g.connect(lp);
+    if (sp) { let at = perch ? perch(dist) : null; if (!at) { const a = rnd(0, 6.283), r = 9 + (1 - dist) * 40; at = [sp.ear[0] + Math.cos(a) * r, sp.ear[1] + rnd(2, 9), sp.ear[2] + Math.sin(a) * r]; }
+      lp.connect(sp.spot(out, at[0], at[1], at[2], { rolloff: 0, life: 7 })); }
+    else { const p = panner(pan); lp.connect(p); p.connect(out); }
+    return g; };
   const birds = {
     chickadee(pan, d) { const o = birdOut(pan, d), t = c.currentTime + 0.05, n = Math.random() < 0.5 ? 1 : 2;   // "fee-bee"
       for (let i = 0; i < n; i++) { const tt = t + i * 1.6; whistle(tt, 3950, 3900, 0.32, 0.5, o); whistle(tt + 0.4, 3420, 3380, 0.38, 0.45, o, 12); } },
@@ -65,12 +74,15 @@ export function createMeadow(c, dest) {
   birdT = setTimeout(sched, 1800);
   // crickets: three chirpers a little apart in pitch, pulsing in threes
   const cOut = c.createGain(); cOut.gain.value = 0; cOut.connect(out);
-  const chirpers = [0, 1, 2].map(i => { const o = c.createOscillator(); o.frequency.value = 4400 + i * 230; const g = c.createGain(); g.gain.value = 0; const p = panner(rnd(-0.8, 0.8)); o.connect(g); g.connect(p); p.connect(cOut); o.start(); return g; });
+  // (each in the grass a few paces off, in its own direction: they keep their bearings as you turn)
+  const cricketAt = [0, 1, 2].map(i => { const a = i * 2.2 + rnd(0, 1.2), r = rnd(5, 11); return [Math.cos(a) * r, -1.45, Math.sin(a) * r, null]; });
+  const chirpers = [0, 1, 2].map(i => { const o = c.createOscillator(); o.frequency.value = 4400 + i * 230; const g = c.createGain(); g.gain.value = 0; const p = sp ? (cricketAt[i][3] = sp.spot(cOut, 0, 0, 0, { rolloff: 0 })) : panner(rnd(-0.8, 0.8)); o.connect(g); g.connect(p); if (!sp) p.connect(cOut); o.start(); return g; });
   let next = c.currentTime + 0.2;
   const tick = () => {
     const now = c.currentTime; if (next < now) next = now + 0.1;
     while (next < now + 1.2) { for (const g of chirpers) { if (Math.random() < 0.15) continue; const t0 = next + Math.random() * 0.25;
       for (let p = 0; p < 3; p++) { const tp = t0 + p * 0.03; g.gain.setValueAtTime(0, tp); g.gain.linearRampToValueAtTime(1, tp + 0.006); g.gain.linearRampToValueAtTime(0, tp + 0.022); } } next += 0.6; }
+    if (sp) for (const q of cricketAt) q[3].move(sp.ear[0] + q[0], sp.ear[1] + q[1], sp.ear[2] + q[2]);
     cricketT = setTimeout(tick, 500);
   };
   tick();
@@ -81,8 +93,9 @@ export function createMeadow(c, dest) {
       const season = Math.max(0, Math.min(1, (doy - 150) / 30)) * Math.max(0, Math.min(1, (305 - doy) / 25));      // June to the end of October
       cOut.gain.setTargetAtTime(0.014 * season * (0.25 + 0.75 * (1 - day)) * (1 - Math.min(1, rain * 2)), c.currentTime, 2);
     },
-    /** Metres to the nearest running water, and to the fall. */
-    water(stream, fall) { const t = c.currentTime, near = x => 1 / (1 + (x / 3.2) * (x / 3.2)), f = 1 / (1 + (fall / 11) * (fall / 11));
+    /** Metres to the nearest running water, and to the fall; and where each is ([x, y, z]), to sound from there. */
+    water(stream, fall, streamAt, fallPos) { if (sp && streamAt) brookAt.move(streamAt[0], streamAt[1], streamAt[2]); if (sp && fallPos) fallAt.move(fallPos[0], fallPos[1], fallPos[2]);
+      const t = c.currentTime, near = x => 1 / (1 + (x / 3.2) * (x / 3.2)), f = 1 / (1 + (fall / 11) * (fall / 11));
       babble.g.gain.setTargetAtTime(0.11 * near(stream), t, 0.3); roar.g.gain.setTargetAtTime(0.55 * f, t, 0.4); roarHi.g.gain.setTargetAtTime(0.07 * f * f, t, 0.4); },
     setEnabled(v) { S.on = !!v; out.gain.setTargetAtTime(v ? 0.9 : 0, c.currentTime, 0.4); },
   };

@@ -18,6 +18,7 @@ import { heightAt, CENTRE, RIM, SPACE_GLSL, createBubble, createSpaceView, creat
 import { createWalling } from './walling.js';
 import { createJunk } from './junk.js';
 import { createMeadow } from './meadow.js';
+import { createSpatial } from './spatial.js';
 import { createPlanter } from './planter.js';
 import { fetchHistory, fetchWeather, describe as describeWeather, toScene as weatherToScene, createPrecip } from './weather.js';
 import './invisible-hands.js';
@@ -39,7 +40,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 const $ = id => document.getElementById(id);
 const KEYS_HELP = $('keys').innerHTML = isTouch
   ? 'drag left side to walk · flick up on it to jump · drag right side to look<br>double-tap or “open a void” to make a new one · tap a void to evaporate it'
-  : 'WASD / arrows walk · Shift runs · Space jumps · mouse looks · click a void to evaporate it<br>E new void · P plant · B build the wall · Z space view · Y season speed · R replant · T night / live · M sound · F frame rate · Shift+F full screen · Shift+V see yourself<br>Shift+G together (up to six of you) · hold ` to talk · 1-9, 0 gestures · a controller works too · ? every control';
+  : 'WASD / arrows walk · Shift runs · Space jumps · mouse looks · click a void to evaporate it<br>E new void · P plant · B build the wall · Z space view · Y season speed · R replant · T night / live · M sound · F full screen · Shift+F frame rate · Shift+V see yourself<br>Shift+G together (up to six of you) · hold ` to talk · 1-9, 0 gestures · a controller works too · ? every control';
 
 let renderer;
 try {
@@ -56,10 +57,10 @@ let slowT = 1 / 60, prAt = 0, fpsS = 60, fpsAt = 0, showFps = QS.has('fps');
 // the settings drawer's values (see SETTINGS below); most are remembered between visits
 const D2R = Math.PI / 180;
 const WATERTOWN = { lat: 42.3703, lon: -71.1828 };   // Watertown, Massachusetts: the default place under the sky
-const S = { rumble: true, rumbleK: 1, triggerFx: true, touchPad: true, brodie: true, brodieChat: 1, brodieVoice: 'off', brodieRobot: 0.5,   // (a setting is only read back from the browser if it has a default here, of the same kind)
+const S = { spatial: true, fullStart: false, rumble: true, rumbleK: 1, triggerFx: true, touchPad: true, brodie: true, brodieChat: 1, brodieVoice: 'off', brodieRobot: 0.5,   // (a setting is only read back from the browser if it has a default here, of the same kind)
   lat: WATERTOWN.lat, lon: WATERTOWN.lon, place: 'Watertown, MA', limit: 5.5, moonSize: 1, seasonRate: 0, properTime: true, wind: 0.35, gusts: 1, voidSize: 1, drain: 1, wakeRange: 1, lensing: true, disk: true, streams: true, evapTime: 1, reform: true,
   exhibit: 1, moon: 1, exposure: 1, bloom: 1, fog: 1, clouds: 0.35, ao: true, scale: 1, body: true, weather: 'live', rain: 0, snow: 0, snowGround: 0, autumnTemp: 0, autumnSun: 0.55, autumnRain: 1, autumnFrost: false, chimes: true, meadow: true, restless: true };
-const SAVED = ['rumble', 'rumbleK', 'triggerFx', 'touchPad', 'brodie', 'brodieChat', 'brodieVoice', 'brodieRobot', 'lat', 'lon', 'place', 'limit', 'moonSize', 'properTime', 'wind', 'gusts', 'voidSize', 'drain', 'wakeRange', 'lensing', 'disk', 'streams', 'evapTime', 'reform', 'exhibit', 'moon', 'exposure', 'bloom', 'fog', 'clouds', 'ao', 'scale', 'body', 'weather', 'rain', 'snow', 'snowGround', 'autumnTemp', 'autumnSun', 'autumnRain', 'autumnFrost', 'chimes', 'meadow', 'restless'];
+const SAVED = ['spatial', 'fullStart', 'rumble', 'rumbleK', 'triggerFx', 'touchPad', 'brodie', 'brodieChat', 'brodieVoice', 'brodieRobot', 'lat', 'lon', 'place', 'limit', 'moonSize', 'properTime', 'wind', 'gusts', 'voidSize', 'drain', 'wakeRange', 'lensing', 'disk', 'streams', 'evapTime', 'reform', 'exhibit', 'moon', 'exposure', 'bloom', 'fog', 'clouds', 'ao', 'scale', 'body', 'weather', 'rain', 'snow', 'snowGround', 'autumnTemp', 'autumnSun', 'autumnRain', 'autumnFrost', 'chimes', 'meadow', 'restless'];
 try { const o = JSON.parse(localStorage.getItem('gd.settings') || '{}'); for (const k of SAVED) if (k in o && typeof o[k] === typeof S[k]) S[k] = o[k]; } catch (e) {}
 let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { const o = {}; for (const k of SAVED) o[k] = S[k]; localStorage.setItem('gd.settings', JSON.stringify(o)); } catch (e) {} }, 400); };
 const OUT = { light: 1, near: 0 };   // readings published to Invisible Hands
@@ -1009,6 +1010,7 @@ function initAudio() {
   try {
     const ac = new (window.AudioContext || window.webkitAudioContext)(); A.ctx = ac;
     const master = ac.createGain(); master.gain.value = 0; master.connect(ac.destination); A.master = master;
+    A.spatial = createSpatial(ac, camera); A.spatial.on = S.spatial !== false;   // where sounds come from (spatial.js): the listener is your head
     master.gain.setTargetAtTime(0.55, ac.currentTime, 2.5);
     // space: feedback delay
     const dl = ac.createDelay(2), fb = ac.createGain(), dlf = ac.createBiquadFilter(), wet = ac.createGain();
@@ -1032,7 +1034,7 @@ function initAudio() {
     const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), ch = buf.getChannelData(0);
     for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
     A.noise = buf;
-    const rg = ac.createGain(); rg.gain.value = 0; rg.connect(master); A.rumble = rg;
+    const rg = ac.createGain(); rg.gain.value = 0; A.rumbleAt = A.spatial.spot(master, 0, 0, 0, { rolloff: 0 }); rg.connect(A.rumbleAt); A.rumble = rg;   // (from the void that is nearest: update() moves it)
     for (const f of [36.7, 55.0]) { const o = ac.createOscillator(); o.frequency.value = f; const g = ac.createGain(); g.gain.value = 0.5; o.connect(g); g.connect(rg); o.start(); }
     const ns = ac.createBufferSource(); ns.buffer = buf; ns.loop = true;
     const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 110; nf.Q.value = 1.2;
@@ -1042,9 +1044,23 @@ function initAudio() {
       const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 8500; src.connect(hp); hp.connect(lp); lp.connect(g); src.start(); }
     { const g = ac.createGain(); g.gain.value = 0; g.connect(master); A.windG = g; const src = ac.createBufferSource(); src.buffer = buf; src.loop = true; src.playbackRate.value = 0.55;
       const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 300; bp.Q.value = 0.6; A.windF = bp; src.connect(bp); bp.connect(g); src.start(); }
-    try { A.meadow = createMeadow(ac, master); A.meadow.setEnabled(S.meadow); } catch (e) { A.meadow = null; }
+    try { A.meadow = createMeadow(ac, master, { sp: A.spatial, perch: birdPerch }); A.meadow.setEnabled(S.meadow); } catch (e) { A.meadow = null; }
   } catch (e) { A.ctx = null; }
 }
+// a place for a bird to sing from: the crown of a tree round about (d: 1 a near, loud call; 0 a far one)
+let perchTrees = null;
+function birdPerch(d) {
+  try {
+    if (!perchTrees) perchTrees = garden.trees.map(T => [T.x, T.cy + T.B * 0.5, T.z]);
+    const all = perchTrees.concat(garden.arbor ? garden.arbor.trees.map(t => [t.x, t.gy + t.H * 0.75, t.z]) : []);
+    const c = all.map(q => [Math.hypot(q[0] - player.x, q[2] - player.z), q]).filter(q => q[0] < 75 && q[0] > 3).sort((a, b) => a[0] - b[0]);
+    if (!c.length) return null;
+    const q = c[Math.min(c.length - 1, Math.floor((1 - d) * c.length * (0.5 + 0.5 * Math.random())))][1];
+    return [q[0] + (Math.random() - 0.5) * 2, q[1] + (Math.random() - 0.5) * 1.5, q[2] + (Math.random() - 0.5) * 2];
+  } catch (e) { return null; }
+}
+/** Where a one-off sound goes: a spot at p (a Vector3) if there is spatial sound, else straight to the master. */
+function soundAt(p, o) { return A.spatial && p ? A.spatial.spot(A.master, p.x, p.y, p.z, o) : A.master; }
 function chime(L) {
   const ac = A.ctx, t = ac.currentTime, notes = [880, 987.77, 1174.66, 1318.51, 1479.98, 1760, 1975.53];
   const o = ac.createOscillator(), g = ac.createGain();
@@ -1052,14 +1068,14 @@ function chime(L) {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.03 * L, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
   o.connect(g); g.connect(A.tone); o.start(t); o.stop(t + 2.3);
 }
-function inhale(vol, k = 1) {
+function inhale(vol, k = 1, at = null) {
   const ac = A.ctx, t = ac.currentTime;
   const s = ac.createBufferSource(); s.buffer = A.noise; s.loop = true;
   const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 6;
   const dur = 3.2 * Math.sqrt(k);
   f.frequency.setValueAtTime(5000 / Math.sqrt(k), t); f.frequency.exponentialRampToValueAtTime(70 / k, t + dur);
   const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.32 * vol, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.4);
-  s.connect(f); f.connect(g); g.connect(A.master); g.connect(A.send); s.start(t); s.stop(t + dur + 0.5);
+  s.connect(f); f.connect(g); g.connect(soundAt(at, { rolloff: 0, life: dur + 1 })); g.connect(A.send); s.start(t); s.stop(t + dur + 0.5);
 }
 function setSound(on) {
   A.on = on; $('bSound').textContent = 'sound: ' + (on ? 'on' : 'off');
@@ -1188,7 +1204,7 @@ const modeNow = () => spaceOn ? 'space' : walling.busy ? (walling.active && wall
 const sendKey = (code, down, shift, repeat) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase(), shiftKey: !!shift, repeat: !!repeat, bubbles: true, cancelable: true }));
 const padClick = () => { if (help && help.isOpen) { help.close(); return; } if (drawer && drawer.isOpen) { drawer.close(); return; } act(0); };
 const pad = createGamepad({ started: () => started, start: () => enterGarden(), hint: t => setHint(t, 6000), context: modeNow, key: sendKey, click: padClick,
-  help: () => { if (help) help.toggle(); }, triggerAt: () => feel.trigAt });
+  help: () => { if (help) help.toggle(); }, full: () => toggleFull(), triggerAt: () => feel.trigAt });
 // what the controller in your hands feels (haptics.js): rumble through the browser, and on a DualSense opened over WebHID the triggers'
 // resistance and the light bar too. The game says what happened (a shot, a landing, a hit, the strain of a stone); stepFeel turns the rest
 // of the state (the gun in hand, what's in its magazine, your suit's glow) into the triggers and the light every frame.
@@ -1333,13 +1349,14 @@ function collapseVoid(v, self = false) {
   }
   if (self) { if (!firstSelf && started) { firstSelf = true; setHint('a void gave out on its own · it lies dormant a while, then gathers again somewhere near', 8000); } }
   else if (!firstCollapse) { firstCollapse = true; setHint('evaporating · Hawking radiation, about 10^57 years of it sped into seconds', 8000); }
-  if (A.ctx && A.on) { const ac = A.ctx, t0 = ac.currentTime, T = v.evap.T;   // a rising whistle as it heats, then the pop
+  if (A.ctx && A.on) { const ac = A.ctx, t0 = ac.currentTime, T = v.evap.T;   // a rising whistle as it heats, then the pop: from where it is, fainter the farther off
+    const out = soundAt(v.pos, { ref: 14, rolloff: 0.8, life: T + 2.5 });
     const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(70, t0); o.frequency.exponentialRampToValueAtTime(3200, t0 + T);
     g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12, t0 + T * 0.97); g.gain.exponentialRampToValueAtTime(0.0001, t0 + T + 0.05);
-    o.connect(g); g.connect(A.master); g.connect(A.send); o.start(t0); o.stop(t0 + T + 0.1);
+    o.connect(g); g.connect(out); g.connect(A.send); o.start(t0); o.stop(t0 + T + 0.1);
     const s = ac.createBufferSource(); s.buffer = A.noise; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(9000, t0 + T); f.frequency.exponentialRampToValueAtTime(120, t0 + T + 1.6);
     const gn = ac.createGain(); gn.gain.setValueAtTime(0.0001, t0 + T); gn.gain.linearRampToValueAtTime(0.35 * Math.min(1.4, 0.5 + 0.35 * v.k), t0 + T + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, t0 + T + 1.8);
-    s.connect(f); f.connect(gn); gn.connect(A.master); gn.connect(A.send); s.start(t0 + T); s.stop(t0 + T + 2); }
+    s.connect(f); f.connect(gn); gn.connect(out); gn.connect(A.send); s.start(t0 + T); s.stop(t0 + T + 2); }
 }
 let firstCollapse = false, firstSelf = false, waterAt = 0; const _wormV = new THREE.Vector3();
 function junkArrived(o) {
@@ -1349,7 +1366,7 @@ function junkArrived(o) {
   const ac = A.ctx, t0 = ac.currentTime, v = Math.min(1, 14 / Math.max(6, d)), s = ac.createBufferSource(); s.buffer = A.noise; s.loop = true;
   const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.2; f.frequency.setValueAtTime(2400, t0); f.frequency.exponentialRampToValueAtTime(160, t0 + 2.6);
   const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.4 * v, t0 + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.2);
-  s.connect(f); f.connect(g); g.connect(A.master); g.connect(A.send); s.start(t0); s.stop(t0 + 3.3);
+  s.connect(f); f.connect(g); g.connect(soundAt(junk.hole, { rolloff: 0, life: 4 })); g.connect(A.send); s.start(t0); s.stop(t0 + 3.3);
 }
 // The voids are restless: each has a lifetime of its own, drawn at random, and gives out when it is up. A dormant spell follows, and then it gathers again
 // near where it was, a little larger or smaller than before. Decay with no memory: the chance of going in the next minute is the same however old it is.
@@ -1673,12 +1690,15 @@ const SETTINGS = [
   { id: 'junkClear', tab: 'wall', label: 'Vaporize the whole junk heap', kind: 'action', set: () => { if (guestHere()) return;  if (confirm(`Vaporize all ${junk.count} pieces on the junk heap? What you have built with stays.`)) { const n = junk.vaporizeAll(); burst(new THREE.Vector3(junk.heap.x, heightAt(junk.heap.x, junk.heap.z) + 0.6, junk.heap.z), 2.2); setHint(`${n} pieces vaporized`, 4000); drawer.sync('junkInfo'); } } },
   { id: 'freeClear', tab: 'wall', label: 'Take down every free build', kind: 'action', set: () => { if (guestHere()) return;  if (confirm('Take down everything you have built freely? Stone from the heaps and the junk goes back to them.')) walling.resetFree(); } },
   { id: 'wallReset', tab: 'wall', label: 'Pull the whole wall down', kind: 'action', set: () => { if (guestHere()) return;  if (confirm('Pull down every stint you have built? This cannot be undone.')) { walling.reset(); garden.clearWall(); } } },
-  { id: 'fullScreen', tab: 'gfx', group: 'Screen', label: 'Full screen (Shift+F)', kind: 'toggle', get: () => !!(document.fullscreenElement || document.webkitFullscreenElement), set: v => toggleFull(v),
-    note: (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? 'Esc leaves it (the first Esc frees the mouse, the second leaves full screen)' : 'not available in this browser or frame: on an iPhone, Share → Add to Home Screen opens the garden without the browser around it' },
+  { id: 'fullScreen', tab: 'gfx', group: 'Screen', label: 'Full screen (F)', kind: 'toggle', get: () => !!(document.fullscreenElement || document.webkitFullscreenElement), set: v => toggleFull(v),
+    note: (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? 'F, or the button at the foot of the screen; on a controller, hold Options · Esc leaves it (the first Esc frees the mouse, the second leaves full screen)' : 'not available in this browser or frame: on an iPhone, Share → Add to Home Screen opens the garden without the browser around it' },
+  { id: 'fullStart', tab: 'gfx', label: 'Go full screen when I start', kind: 'toggle', get: () => !!S.fullStart, set: v => { S.fullStart = !!v; save(); }, note: 'with your first click or key each visit (a browser only goes full screen at a click or a key)' },
   { id: 'spaceView', tab: 'garden', group: 'You', label: 'Space view', kind: 'toggle', hands: true, get: () => spaceOn, set: v => { if (v) drawer.close(); setSpaceView(v); },
     note: 'step outside the bubble and watch it go (Z). Drag circles it, the wheel or a pinch comes nearer' },
   { id: 'chimes', tab: 'garden', group: 'Sound', label: 'Chimes and tones', kind: 'toggle', get: () => S.chimes, set: v => { S.chimes = v; save(); if (A.tone) A.tone.gain.setTargetAtTime(v ? 1 : 0, A.ctx.currentTime, 0.4); },
     note: 'off leaves only the natural sound: wind, weather, birds and crickets, as in Dry Stack' },
+  { id: 'spatial', tab: 'garden', label: 'Spatial sound', kind: 'toggle', get: () => S.spatial !== false, set: v => { S.spatial = !!v; save(); if (A.spatial) A.spatial.on = !!v; },
+    note: 'sounds come from where they are, and turn as you turn: the brook and the fall, birds in their trees, crickets, each void, the wormhole, Brodie, shots and voices · best on headphones' },
   { id: 'meadow', tab: 'garden', label: 'Meadow sounds', kind: 'toggle', get: () => S.meadow, set: v => { S.meadow = v; save(); if (A.meadow) A.meadow.setEnabled(v); },
     note: 'gusting wind in the grass and leaves, birdsong by day, crickets on summer and autumn nights, an owl now and then' },
   { id: 'keysInfo', tab: 'garden', group: 'Keys', label: '', kind: 'info', get: () => KEYS_HELP.replace(/<br>/g, ' · ') },
@@ -1921,7 +1941,7 @@ function update(dt, t) {
 
   // voids: wake, drift, pull
   grav.set(0, 0, 0);
-  let near = 0, nearPull = 0;
+  let near = 0, nearPull = 0, nearV = null, nearK = 0;
   evapStep(t);
   for (const v of voidSlots) {
     if (!v || v.evap) continue;
@@ -1937,8 +1957,8 @@ function update(dt, t) {
     const w = v.wake * v.wake * (3 - 2 * v.wake);
     v.R = (0.18 + 1.0 * w + 0.05 * Math.sin(t * 1.3 + v.seed) * w) * k * S.voidSize;
     v.reach = (2.5 + 15.5 * v.drain) * Math.pow(k, 0.85); v.reach = Math.min(v.reach, v.giant ? 25 : 13);
-    if (v.giant) { if (!v.wasAwake && v.wake > 0.6) { v.wasAwake = true; if (A.ctx && A.on) inhale(1.4, 3.5); } if (v.wake < 0.5) v.wasAwake = false; }
-    else if (!v.wasAwake && v.wake > 0.04) { v.wasAwake = true; if (A.ctx && A.on) inhale(Math.min(1.3, 0.45 + 0.4 * k), k); if (!firstWake && !filmEye) { firstWake = true; setHint('it noticed you · walk away and the light comes back', 7000); } }
+    if (v.giant) { if (!v.wasAwake && v.wake > 0.6) { v.wasAwake = true; if (A.ctx && A.on) inhale(1.4, 3.5, v.pos); } if (v.wake < 0.5) v.wasAwake = false; }
+    else if (!v.wasAwake && v.wake > 0.04) { v.wasAwake = true; if (A.ctx && A.on) inhale(Math.min(1.3, 0.45 + 0.4 * k), k, v.pos); if (!firstWake && !filmEye) { firstWake = true; setHint('it noticed you · walk away and the light comes back', 7000); } }
     if (v.wake < 0.02) v.wasAwake = false;
     // drift toward the walker, tethered to home
     const desired = tmpP.copy(v.home);
@@ -1956,7 +1976,9 @@ function update(dt, t) {
     const pull = v.giant ? 1.05 * w * (1 - Math.min(1, Math.max(0, (dh - 4) / 19))) : 2.0 * w * Math.pow(k, 0.7) * (1 - Math.min(1, Math.max(0, (dh - 2) / (13 * Math.pow(k, 0.6)))));
     if (dh > 0.01) grav.addScaledVector(tmpV.normalize(), pull * PULL);
     const prox = w * Math.max(0, 1 - d / (18 * Math.pow(k, 0.7))) * Math.min(1, 0.4 + 0.6 * k); near = Math.max(near, prox); nearPull = Math.max(nearPull, pull);
+    if (0.32 * prox + 0.05 * pull > nearK) { nearK = 0.32 * prox + 0.05 * pull; nearV = v; }   // (the one the rumble is mostly of)
   }
+  if (nearV && A.rumbleAt) A.rumbleAt.move(nearV.pos.x, nearV.pos.y, nearV.pos.z);
   if (grav.length() > 2.8) grav.setLength(2.8);
   // ...but it never holds you. Stand still, or wander, and it draws you in; set off away from it and the part of the pull that's against
   // you is held to under a third of your pace, so you always get away at 70% or more of your speed (and its sideways tug eases too)
@@ -2074,13 +2096,13 @@ function update(dt, t) {
     if (A.rainG) { const gust = U.uGust.value; A.rainG.gain.setTargetAtTime(0.2 * Math.pow(WX.rain, 0.7), ct, 0.8);
       A.windG.gain.setTargetAtTime((S.meadow && A.meadow ? 0.35 : 1) * Math.min(0.3, 0.16 * Math.max(0, WX.wind - 0.15) * (0.5 + 0.5 * gust)), ct, 0.6); A.windF.frequency.setTargetAtTime(220 + 300 * WX.wind + 160 * gust, ct, 0.7); }
     if (S.chimes && Math.random() < dt * 1.6 * Lhere * Lhere) chime(Lhere);
-    if (A.meadow && (waterAt -= dt) < 0) { waterAt = 0.15; const w = BROOK.range(player.x, player.z); A.meadow.water(w.stream, w.fall); }
+    if (A.meadow && (waterAt -= dt) < 0) { waterAt = 0.15; const w = BROOK.range(player.x, player.z); A.meadow.water(w.stream, w.fall, [w.sx, w.sy, w.sz], [BROOK.fall.x, BROOK.fall.y - 3, BROOK.fall.z]); }
     if (A.meadow) A.meadow.set(U.uDay.value, Math.min(1, WX.wind * (0.6 + 0.4 * U.uGust.value)), Math.max(WX.rain, WX.snow || 0), ((calDoy() % 365) + 365) % 365);
   }
 }
 
 addEventListener('keydown', e => { if (e.code === 'KeyV' && e.shiftKey && !e.metaKey && !e.ctrlKey && started && !walling.busy) { selfView = !selfView; setHint(selfView ? 'seeing yourself · Shift+V to go back behind your eyes' : 'back behind your eyes', 3000); return; }
-  if (e.code === 'KeyF' && e.shiftKey && !e.metaKey && !e.ctrlKey) { toggleFull(); return; } if (e.code === 'KeyF' && !e.metaKey && !e.ctrlKey) { showFps = !showFps; if (!showFps) $('title').textContent = 'GARDEN OF DELIGHT'; drawer && drawer.sync('gfxFps'); } });
+  if (e.code === 'KeyF' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { if (!e.repeat) toggleFull(); return; } if (e.code === 'KeyF' && e.shiftKey && !e.metaKey && !e.ctrlKey) { showFps = !showFps; if (!showFps) $('title').textContent = 'GARDEN OF DELIGHT'; drawer && drawer.sync('gfxFps'); } });
 let lastDraw = 0, FIXED_DT = null, holdLoop = false;
 let selfView = false, selfAng = 2.5, selfDist = 3.4, deathCam = null, filmCam = null; const _selfT = new THREE.Vector3();
 function frame(once) {
@@ -2092,6 +2114,7 @@ function frame(once) {
   applyTimeOfDay();
   if (!started) { yaw = Math.sin(t * 0.07) * 0.12; pitch = 0.04 + Math.sin(t * 0.05) * 0.02; }
   update(dt, t);
+  if (A.spatial) A.spatial.listen();
   { const e = U.uOut.value; if (e > 0) { U.uFogDensity.value *= 1 - 0.95 * e; scene.fog.density = U.uFogDensity.value; } }   // no mist between you and the bubble
   garden.update(dt, t, U.uOut.value > 0 ? spaceAnchor : camera);   // seen from outside, the grass and the planting's detail stay centred on you
   precip.group.visible = false;      // rain and snow are drawn for the eye only, not for the water's mirror or the lens probe
@@ -2188,14 +2211,22 @@ const fsEl = () => document.fullscreenElement || document.webkitFullscreenElemen
 const fsOk = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 function toggleFull(on = !fsEl()) {
   const root = document.documentElement;
+  if (!fsOk) {   // an iPhone has no full screen for a page; a frame may not be allowed it
+    if (window.top !== window) { try { window.open(location.href, '_blank'); } catch (e) {} setHint('this frame is not allowed full screen: the garden has opened in its own tab, where it is', 7000); }
+    else setHint('full screen is not available in this browser · on an iPhone: Share → Add to Home Screen opens the garden with no browser around it', 8000);
+    return;
+  }
   try {
-    if (on) { const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' }); if (p && p.then) p.then(() => started && !spaceOn && tryLock(), () => setHint('this browser would not go full screen here', 4000)); }
+    if (on) { const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' }); if (p && p.then) p.then(() => started && !spaceOn && tryLock(), () => setHint('the browser would not go full screen just then (it wants a key or a click for it): press F, or the full screen button', 6000)); }
     else { const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (p && p.catch) p.catch(() => {}); }
   } catch (e) { setHint(fsOk ? 'this browser would not go full screen here' : 'full screen is not available here (on an iPhone: Share → Add to Home Screen opens it without the browser around it)', 6000); }
 }
-const bFull = document.createElement('button'); bFull.id = 'bFull'; bFull.textContent = 'full screen'; bFull.title = 'full screen (Shift+F)';
+const bFull = document.createElement('button'); bFull.id = 'bFull'; bFull.textContent = 'full screen'; bFull.title = 'full screen (F)';
 bFull.addEventListener('click', e => { e.stopPropagation(); toggleFull(); });
-if (fsOk) $('bSettings').before(bFull);
+$('bSettings').before(bFull);
+// "Go full screen when I start" (Settings → Graphics): at the first real click or key of a visit, since a browser allows it only then
+if (fsOk) { const go = e => { if (!e.isTrusted) return; removeEventListener('pointerup', go, true); removeEventListener('keydown', go, true); if (S.fullStart && !fsEl() && !TEST) toggleFull(true); };
+  addEventListener('pointerup', go, true); addEventListener('keydown', go, true); }
 // every control on one sheet (help.js): ? opens it on what you are doing now
 help = createHelp({ isTouch, ready: () => started, pad: () => pad.connected ? pad : null,
   context: () => { const c = new Set(); if (spaceOn) c.add('space'); else if (walling.busy) c.add(walling.active && walling.active.free ? 'free' : 'wall'); else if (planter.open || planter.armed) c.add('plant'); else { c.add('walk'); c.add('gesture'); c.add('voids'); }
@@ -2285,6 +2316,7 @@ function wallSummary() {
 }
 
 window.__umbra = { // debug handle
+  get audio() { return A; }, initAudio, birdPerch,
   walling, beginStint, orbit, space(on, at) { setSpaceView(on); if (at != null) spaceT = at; },
   startAudio() { initAudio(); return { ctx: !!A.ctx, meadow: !!A.meadow, tone: !!A.tone }; },
   uniforms: U, BROOK, junk, planter, camera,

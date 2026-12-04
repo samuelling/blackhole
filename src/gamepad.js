@@ -12,7 +12,7 @@ const NAMES = { ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create
 // each: [button, what it sends, what to call it]. 'click' is the mouse's click; 'help' the controls sheet; a code is that key (held while the button is).
 // '+' after a code: it repeats while held (turning a stone). L2 held is Shift for whatever else is pressed.
 export const MAP = {
-  any: [[9, 'help', 'this sheet'], [10, 'Shift+KeyV', 'see yourself from outside'], [16, 'Shift+KeyG', 'the room panel']],
+  any: [[9, 'help', 'this sheet · held: full screen'], [10, 'Shift+KeyV', 'see yourself from outside'], [16, 'Shift+KeyG', 'the room panel']],
   walk: [[7, 'click', 'evaporate the void you look at · lift a loose stone'], [0, 'Space', 'jump'], [6, 'KeyE', 'open a void ahead of you'], [2, 'KeyB', 'build: a stint of wall, or a free build where you stand'], [3, 'KeyP', 'the plant list'],
     [1, 'KeyC', 'crouch · hold: lie down and crawl'], [11, 'KeyX', 'vaporize the junk you look at'], [8, 'KeyZ', 'the space view'], [12, 'Digit1', 'wave'], [13, 'Digit2', 'bow'], [14, 'Digit4', 'this way'], [15, 'Digit3', 'beckon'], [4, 'Digit5', 'nod'], [5, 'Digit6', 'arms up'], [10, 'KeyQ', 'a gun: pick up the one you look at · draw yours'], [17, 'KeyT', 'night / live time']],
   build: [[7, 'click', 'lift the stone you look at (it hangs where you look) · set it down'], [4, 'KeyQ', 'turn it left, an eighth'], [5, 'KeyE', 'turn it right, an eighth'], [6, 'shift', 'hold: finer turns'], [12, 'Equal+', 'farther'], [13, 'Minus+', 'nearer'], [14, 'KeyR', 'tip it'], [15, 'KeyV', 'roll it'],
@@ -28,7 +28,7 @@ export const MAP = {
 
 /** o: { context(): 'walk'|'build'|'plant'|'space', key(code, down, shift, repeat), click(), help(), start(), started(): bool, hint(text), triggerAt(): how far R2 is pulled to count (0..1) } */
 export function createGamepad(o) {
-  const was = [], rep = {}, sent = {}; let index = -1, kind = 'ps', seen = false, used = false;
+  const was = [], rep = {}, sent = {}; let optAt = 0, index = -1, kind = 'ps', seen = false, used = false;
   const st = { mx: 0, mz: 0, mag: 0, lx: 0, ly: 0, zoom: 0, on: false };
   addEventListener('gamepadconnected', e => { index = e.gamepad.index; kind = /xbox|xinput|microsoft/i.test(e.gamepad.id) ? 'xb' : 'ps'; if (!seen) { seen = true; o.hint && o.hint(`controller connected · ${NAMES[kind][9]} for its controls`); } });
   addEventListener('gamepaddisconnected', e => { if (e.gamepad.index === index) { index = -1; release(); } });
@@ -50,16 +50,19 @@ export function createGamepad(o) {
     if (!o.started()) { if (gp.buttons.some((q, i) => i < 4 && q.pressed) && !was.some(Boolean)) o.start(); for (let i = 0; i < gp.buttons.length; i++) was[i] = b(i); return st; }
     const ctx = o.context(), map = (MAP[ctx] || []).concat(MAP.any), shift = b(6) && (ctx === 'build' || ctx === 'free');
     if (ctx === 'space') st.zoom = (gp.buttons[7] ? gp.buttons[7].value : 0) - (gp.buttons[6] ? gp.buttons[6].value : 0);
+    if (optAt && t - optAt >= 0.5 && b(9)) { optAt = 0; if (o.full) o.full(); }   // Options held half a second: full screen
     for (let i = 0; i < gp.buttons.length; i++) {
       const down = b(i), w = !!was[i]; was[i] = down;
       if (down === w && !(down && rep[i])) continue;
       const row = map.find(r => r[0] === i);
-      if (!down) { const s = sent[i]; delete sent[i]; delete rep[i]; if (s && s.code) o.key(s.code, false, s.shift, false); continue; }   // what went down comes up, whatever you are doing by now
+      if (!down) { const s = sent[i]; delete sent[i]; delete rep[i]; if (s && s.code) o.key(s.code, false, s.shift, false);
+        if (i === 9 && optAt) { if (t - optAt < 0.5) o.help(); optAt = 0; }   // Options let go quickly: the sheet (held, it was full screen)
+        continue; }   // what went down comes up, whatever you are doing by now
       if (!row) continue; used = true;
       let act = row[1], sh = shift; const again = act.endsWith('+'); if (again) act = act.slice(0, -1);
       if (act.startsWith('Shift+')) { act = act.slice(6); sh = true; }
       if (w) { if (t < rep[i]) continue; rep[i] = t + 0.13; o.key(act, true, sh, true); continue; }       // held: a repeat
-      if (act === 'click') o.click(); else if (act === 'help') o.help(); else if (act !== 'shift') { o.key(act, true, sh, false); sent[i] = { code: act, shift: sh }; if (again) rep[i] = t + 0.32; }
+      if (act === 'click') o.click(); else if (act === 'help') optAt = t; else if (act !== 'shift') { o.key(act, true, sh, false); sent[i] = { code: act, shift: sh }; if (again) rep[i] = t + 0.32; }
     }
     return st;
   }

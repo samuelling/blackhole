@@ -187,7 +187,7 @@ export function createSphere(o) {
 
   // his voice: the browser's own (free, a little robotic), or Brodie's (an ElevenLabs voice, through the sphere Worker), which falls
   // back to the browser's if the Worker isn't there
-  let audioEl = null, voiceDown = -1e9, voiceFx = null, voiceSrc = null;   // (voiceDown: when his own voice last failed; the browser's stands in for a minute, then his is tried again)
+  let audioEl = null, voiceDown = -1e9, voiceFx = null, voiceSrc = null, voiceAt = null;   // (voiceDown: when his own voice last failed; the browser's stands in for a minute, then his is tried again)
   function browserSay(text) { if (!window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.pitch = 1.3; u.volume = 0.85; speechSynthesis.speak(u); } catch (e) {} }
   async function speak(text) {
     const v = o.voice ? o.voice() : 'off'; if (!text || v === 'off') return;
@@ -198,7 +198,8 @@ export function createSphere(o) {
         const A = o.audio && o.audio(), ctx = A && A.ctx;
         if (ctx && ctx.state === 'running') {   // through his voice box (voicefx.js): the harmonizer, as much as Settings says
           const buf = await ctx.decodeAudioData(await r.arrayBuffer()); if (voiceSrc) { try { voiceSrc.stop(); } catch (e) {} }
-          if (!voiceFx) { voiceFx = createVoiceFx(ctx, o.robot ? o.robot() : 0.5); voiceFx.output.connect(ctx.destination); } else voiceFx.setMix(o.robot ? o.robot() : 0.5);
+          if (!voiceFx) { voiceFx = createVoiceFx(ctx, o.robot ? o.robot() : 0.5); const sp = o.audio && o.audio().spatial;   // he speaks from where he floats
+            voiceAt = sp ? sp.spot(ctx.destination, root.position.x, root.position.y, root.position.z, { ref: 2.5, rolloff: 0.5 }) : null; voiceFx.output.connect(voiceAt || ctx.destination); } else voiceFx.setMix(o.robot ? o.robot() : 0.5);
           voiceSrc = playThrough(ctx, voiceFx, buf, ctx.destination, A.on === false ? 0 : 0.95).source; return;
         }
         const url = URL.createObjectURL(await r.blob()); if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
@@ -284,6 +285,7 @@ export function createSphere(o) {
   function update(dt) {
     const on = o.on(); root.visible = on; if (!on) { bub.style.opacity = 0; if (isOpen) close(); return; }
     t += dt; const s = o.state();
+    if (voiceAt) voiceAt.move(root.position.x, root.position.y, root.position.z);
     // where it floats: at your left shoulder, a little ahead, in view; out of you when you're seen from outside
     if (s.selfView || s.down) tgt.set(s.x + Math.cos(s.yaw) * -0.7, s.gy + 2.0, s.z - Math.sin(s.yaw) * -0.7);
     else tgt.set(-0.5, -0.18, -1.15).applyQuaternion(camera.quaternion).add(camera.position);
