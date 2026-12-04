@@ -1172,9 +1172,9 @@ const wallKey = (e, down) => {
   e.preventDefault(); e.stopImmediatePropagation();
 };
 // the plant list, open: the arrows go up and down it and across its kinds, Enter takes the one lit (they are not for walking just then)
-addEventListener('keydown', e => { if (!started || !planter.open || e.metaKey || e.ctrlKey || e.altKey || !/^(Arrow(Up|Down|Left|Right)|Enter)$/.test(e.code) || (help && help.isOpen)) return;
-  const tg = e.target; if (tg && (tg.tagName === 'TEXTAREA' || tg.tagName === 'INPUT' || tg.tagName === 'SELECT')) return;
-  if (planter.onKey(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+addEventListener('keydown', e => { const br = sphere && sphere.isOpen; if (!started || (!planter.open && !br) || e.metaKey || e.ctrlKey || e.altKey || !/^(Arrow(Up|Down|Left|Right)|Enter)$/.test(e.code) || (help && help.isOpen)) return;
+  const tg = e.target; if (tg && (tg.tagName === 'TEXTAREA' || tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'BUTTON')) return;
+  if (br ? sphere.panelKey(e.code) : planter.onKey(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);   // (Brodie's panel goes the same way: along his buttons)
 addEventListener('keydown', e => wallKey(e, true), true); addEventListener('keyup', e => wallKey(e, false), true);
 addEventListener('keydown', e => { if (multi && multi.key(e, true)) e.preventDefault(); }); addEventListener('keyup', e => { if (multi && multi.key(e, false)) e.preventDefault(); });
 addEventListener('keydown', e => { if (started && multi && e.code === 'KeyG' && e.shiftKey && !e.metaKey && !e.ctrlKey) multi.toggle(); });
@@ -1211,7 +1211,7 @@ const modeNow = () => spaceOn ? 'space' : walling.busy ? (walling.active && wall
 const sendKey = (code, down, shift, repeat) => { padLast = true; dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase(), shiftKey: !!shift, repeat: !!repeat, bubbles: true, cancelable: true })); };
 const padClick = () => { padLast = true; if (help && help.isOpen) { help.close(); return; } if (drawer && drawer.isOpen) { drawer.close(); return; } act(0); };
 // the controller reads three places finer than the rest do: the controls sheet when it is up, the plant list when that is, and lying shot
-const padMode = () => help && help.isOpen ? 'sheet' : spaceOn ? 'space' : arms && arms.down ? 'down' : planter.open ? 'list' : modeNow();
+const padMode = () => help && help.isOpen ? 'sheet' : sphere && sphere.isOpen ? 'brodie' : spaceOn ? 'space' : arms && arms.down ? 'down' : planter.open ? 'list' : modeNow();
 /** The tool belt (the controller's d-pad): a gun, the sextant, the trowel, a build. One thing in your hands at a time: taking one out
  *  puts the others away first, and the one you hold, asked for again, goes away. (The keys Q N P B are as they were.) */
 function belt(tool) {
@@ -1226,7 +1226,8 @@ function belt(tool) {
   if (tool === 'gun' && arms) { if (had !== 'gun' && arms.armed) return;   // it was drawn all along, under the other thing
     if (!arms.key('KeyQ', true, false)) setHint('no gun yet · there are crates of them: the nearest is just inside the gate', 4000); }
 }
-const pad = createGamepad({ started: () => started, start: () => enterGarden(), hint: t => setHint(t, 6000), context: padMode, key: sendKey, click: padClick, tool: belt,
+const pad = createGamepad({ started: () => started, start: () => { padLast = true; enterGarden(); },
+  brodie: () => { padLast = true; if (!sphere) return; if (sphere.isOpen) sphere.close(); else if (!sphere.takeOffer()) sphere.open(); }, hint: t => setHint(t, 6000), context: padMode, key: sendKey, click: padClick, tool: belt,
   help: () => { if (help) help.toggle(); }, full: () => toggleFull(), triggerAt: () => feel.trigAt });
 // what the controller in your hands feels (haptics.js): rumble through the browser, and on a DualSense opened over WebHID the triggers'
 // resistance and the light bar too. The game says what happened (a shot, a landing, a hit, the strain of a stone); stepFeel turns the rest
@@ -1905,7 +1906,7 @@ sphere = createSphere({ scene, camera, layout,
   ownKey: () => { try { return localStorage.getItem('gd.brodie.key') || ''; } catch (e) { return ''; } },
   chatUrl: QS.get('sphere') || window.GD_SPHERE || 'https://garden-sphere.samuelling.workers.dev',
   state: () => ({ started, x: player.x, z: player.z, gy: heightAt(player.x, player.z), yaw, jumpY, selfView, hour: parseFloat($('tSlider').value) || 12,
-    planterOpen: !!planter.open, planterArmed: !!planter.armed, planted: planter.count, wallBusy: !!walling.busy, wallFree: !!(walling.active && walling.active.free), holding: !!walling.holding, wall: walling.lesson, rack: walling.rackAt,
+    planterOpen: !!planter.open, planterArmed: !!planter.armed, planted: planter.count, wallBusy: !!walling.busy, wallFree: !!(walling.active && walling.active.free), holding: !!walling.holding, wall: walling.lesson, rack: walling.rackAt, pad: pad.connected && padLast ? { n: pad.names(), ps: pad.kind === 'ps' } : null,
     climbH: climb ? climb.h : null, armed: !!(arms && arms.armed), fired: arms ? arms.fired : 0, aiming: arms ? arms.aiming : 0, reloading: !!(arms && arms.reloading), down: !!(arms && arms.down),
     sextant: !!(nav && nav.have), sextantOut: !!(nav && nav.out), scope: nav ? nav.raised : 0, sights: nav ? nav.sights.length : 0, sightStars: nav ? new Set(nav.sights.map(q => q.name)).size : 0, navFixes: nav ? nav.fixes.length : 0,
     inRoom: !!(multi && multi.inRoom), others: multi && multi.inRoom ? multi.players().length : 0, busy: spaceOn || !!(drawer && drawer.isOpen) || !!(help && help.isOpen), away: spaceOn || spaceT > 0.02 || !!(film && film.active) }) });
