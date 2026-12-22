@@ -17,6 +17,7 @@ import { simulate, SPECIES, SP_INDEX, ND, NC } from './senescence.js';
 import { patchCanopy, createLeafFall, twigRect, HABIT } from './leaves.js';
 import { heightAt, FIELD_TREES, beyondWall, edgeR, BROOK, nearBrook, createBrook, cutAt } from './field.js';
 import { createGround, createKerbs } from './ground.js';
+import { createTemple, createTunnel, createRoses, fallMaterial, tubes } from './follies.js';
 
 const TAU = Math.PI * 2, IN = 0.0254;
 export const WATER_Y = 0.35;
@@ -75,7 +76,7 @@ export function makeLayout() {
 }
 
 // ======================================================================= assets
-export const PBR_SETS = ['castle_brick_02_red', 'white_plaster_02'];
+export const PBR_SETS = ['castle_brick_02_red'];
 const BARKS = ['round', 'weep', 'oak', 'cone', 'birch'];   // a bark for each form of tree (tools/build_bark.py)
 const GROUND = ['turf', 'soil', 'lime', 'chip', 'stone'];   // the ground's own (tools/build_ground.py): colour, and facing + height
 const CARDS = ['leaf_atlas', 'card_yew', 'card_box', 'card_lime', 'card_cover', 'card_ivy', 'trees_atlas'];
@@ -95,7 +96,7 @@ export async function loadModel(url) {
 }
 export async function loadAssets(renderer, onProgress = () => {}) {
   const base = new URL('../assets/', import.meta.url).href, tl = new THREE.TextureLoader(), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  let done = 0; const total = PBR_SETS.length * 3 + GROUND.length * 2 + BARKS.length * 2 + CARDS.length * 2 + 2 + MODELS.length + 4;
+  let done = 0; const total = PBR_SETS.length * 3 + GROUND.length * 2 + BARKS.length * 2 + CARDS.length * 2 + 2 + MODELS.length + 8;
   const tick = () => onProgress(++done / total);
   const T = (file, srgb, repeat) => new Promise((res, rej) => tl.load(base + 'tex/' + file + '.webp', t => {
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; tick(); res(t); }, undefined, () => rej(new Error('could not load ' + file))));
@@ -112,6 +113,9 @@ export async function loadAssets(renderer, onProgress = () => {}) {
   // stonework modelled in Blender (tools/blender/build_stone.py); the garden falls back to simple turned shapes without it
   jobs.push(loadModel(base + 'models/stone.json').then(sc => { models.stone = sc; tick(); }, () => tick()));
   // trees grown in Blender (tools/blender/build_trees.py); simpler procedural trees stand in without them
+  for (const w of ['wisteria', 'wisteria_n', 'rose', 'rose_n']) jobs.push(T(w, !w.endsWith('_n'), false).then(t => { tex[w] = t; }, () => {}));   // (build_wisteria.py, build_rose.py)
+  jobs.push(loadModel(base + 'models/temple.json').then(sc => { models.temple = sc; tick(); }, () => tick()));   // (build_temple.py)
+  jobs.push(loadModel(base + 'models/topiary.json').then(sc => { models.topiary = sc; tick(); }, () => tick()));   // clipped shapes (build_topiary.py)
   jobs.push(loadModel(base + 'models/props.json').then(sc => { models.props = sc; tick(); }, () => tick()));   // coping stones, lantern (build_props.py)
   jobs.push(loadModel(base + 'models/trees.json').then(sc => { models.trees = sc; tick(); }, () => tick()));
   // timber footbridges over the brook (tools/blender/build_bridge.py): a kit of parts, its own weathered-oak atlas; stone slabs without it
@@ -245,7 +249,7 @@ diffuseColor.rgb *= tcol.rgb * mix(1.0, tarm.r, 0.85);
   vec2 mq = vWPos.xz + vWPos.y * vec2(0.7, 0.4);
   float mn = vnoise(mq * 5.5) * 0.5 + vnoise(mq * 15.0) * 0.3 + vnoise(mq * 41.0) * 0.2;
   float mossy = smoothstep(0.5, 0.92, twn.y) * smoothstep(0.52, 0.7, mn) * uMoss;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.07) * (0.6 + 0.9 * mn), mossy * 0.5);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.15, 0.065) * (0.6 + 0.9 * mn), mossy * 0.42 * smoothstep(0.35, 0.65, vnoise(mq * 1.1 + 3.0)));
   float lich = smoothstep(0.62, 0.7, vnoise(mq * 23.0 + 7.0)) * uMoss * (1.0 - mossy);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.72, 0.55), lich * 0.12);
   float streak = (1.0 - abs(twn.y)) * smoothstep(0.5, 0.9, vnoise(vec2((vWPos.x + vWPos.z) * 17.0, vWPos.y * 1.1)));
@@ -254,6 +258,9 @@ diffuseColor.rgb *= tcol.rgb * mix(1.0, tarm.r, 0.85);
 }`;
   const TRI_NORMAL = `
 { vec3 tnx = texture2D(normalMap, tux).xyz * 2.0 - 1.0, tny = texture2D(normalMap, tuy).xyz * 2.0 - 1.0, tnz = texture2D(normalMap, tuz).xyz * 2.0 - 1.0;
+#ifdef TRIPACK
+  tnx.z = sqrt(max(0.05, 1.0 - dot(tnx.xy, tnx.xy))); tny.z = sqrt(max(0.05, 1.0 - dot(tny.xy, tny.xy))); tnz.z = sqrt(max(0.05, 1.0 - dot(tnz.xy, tnz.xy)));   // (the third channel is height: tools/build_ground.py)
+#endif
   vec3 nX = vec3(tnx.xy + twn.zy, twn.x), nY = vec3(tny.xy + twn.xz, twn.y), nZ = vec3(tnz.xy + twn.xy, twn.z);
   vec3 wnn = normalize(nX.zyx * tbw.x + nY.xzy * tbw.y + nZ.xyz * tbw.z);
   normal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz); }`;
@@ -287,7 +294,7 @@ vec3 gNw = inverseTransformDirection(normal, viewMatrix), gVw = normalize(camera
   function patch(m, o = {}) {
     const a2c = m.alphaToCoverage === true && m.alphaTest > 0;
     m.defines = Object.assign(m.defines || {}, o.grow ? { GROW: '' } : {}, o.part === 'flower' ? { PART_FLOWER: '' } : {}, o.part === 'stem' ? { PART_STEM: '' } : {}, o.atlas ? { ATLAS: '' } : {}, o.disc ? { DISC: '' } : {},
-      o.floret ? { FLORET: '' } : {}, o.bell ? { BELL: '' } : {}, o.translucent ? { TRANSLUCENT: '' } : {}, o.tri ? { TRIPLANAR: '' } : {}, a2c ? { A2C: '' } : {}, o.puff && !o.depth ? { PUFF: '' } : {}, o.model ? { MODEL: '' } : {});
+      o.floret ? { FLORET: '' } : {}, o.bell ? { BELL: '' } : {}, o.translucent ? { TRANSLUCENT: '' } : {}, o.tri ? { TRIPLANAR: '' } : {}, o.tri && o.tri.pack ? { TRIPACK: '' } : {}, a2c ? { A2C: '' } : {}, o.puff && !o.depth ? { PUFF: '' } : {}, o.model ? { MODEL: '' } : {});
     const key = ['g', o.grow ? 'G' + (o.part || 'leaf') : '', o.sway || 0, o.swayH || 0.9, o.atlas ? 'a' : '', o.disc ? 'd' : '', o.depth ? 'z' : '', o.floret ? 'f' : '', o.bell ? 'b' : '', o.translucent ? 't' : '', o.tri ? 'T' : '', a2c ? 'A' : '', o.puff ? 'P' : '', o.model ? 'M' : '', o.key || ''].join('|');
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, U);
@@ -382,10 +389,10 @@ function worldUV(geo, k = 1) { const p = geo.attributes.position, n = geo.attrib
   return geo; }
 
 // ======================================================================= the garden
-export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeSpecs, metalSegs, bulbs = [], lanterns = [], low = false, grassScale = 1, reflScale: reflScale0 = 0.5, woodFull = true }) {
+export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeSpecs, metalSegs, bulbs = [], lanterns = [], low = false, grassScale = 1, reflScale: reflScale0 = 0.5, woodFull = true, starCat = null, globes = [] }) {
   const P = makePatcher(U, COMMON), TX = assets.tex;
   console.log('[garden] GPU texture units per shader: ' + renderer.capabilities.maxTextures);
-  const rng = PlantArt.rngOf(1969);
+  let rng = PlantArt.rngOf(1969);
   const rr = (a, b) => a + (b - a) * rng();
   const pick = a => a[Math.floor(rng() * a.length)];
   const lite = low;   // 'lite' detail: fewer leaves, sprigs, plants and grass, smaller masks and atlases (gfx.js)
@@ -474,7 +481,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   const MASKUV = `vec2 muv = vec2((gq.x - (${MAP.x0.toFixed(1)})) / ${MAP.s.toFixed(1)}, 1.0 - (gq.y - (${MAP.z0.toFixed(1)})) / ${MAP.s.toFixed(1)}); bool mout = muv.x < 0.0 || muv.y < 0.0 || muv.x > 1.0 || muv.y > 1.0;`;
 
   // ---------------------------------------------------------------- the ground and the grass on it (ground.js)
-  const { ground, groundMat, grass } = createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale, rng });
+  const { ground, groundMat, grass } = createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale });
 
   // ---------------------------------------------------------------- plants: scanned leaf atlas, painted flower atlas, 3D showpiece flowers
   const CELL = lite ? 224 : 320, PAD = lite ? 6 : 8, SUPER = lite ? 1 : 2;   // one cell per flowering species, about 120 of them
@@ -654,12 +661,19 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   for (const L of [FRONT, MID, BACK]) for (let i = L.length - 1; i >= 0; i--) if (!LOOKS[L[i]] || !SIZE[L[i]]) L.splice(i, 1);
   const radiusOf = k => SIZE[k][1] / 2 * IN;
   // ---------------------------------------------------------------- hedges & topiary: clipped forms shelled with scanned sprigs
-  const hedgeBase = texOf(noiseTex(512, 512, '#223319', [[16000, ['#2f4423', '#1b2913', '#3a5229', '#24361a'], [1.5, 4]]], 5), renderer);
-  for (const h of ['hedge_yew', 'hedge_yew_n', 'hedge_box', 'hedge_box_n']) if (TX[h]) TX[h].repeat.set(2, 2);   // the tiles are half a metre; hedge and topiary uvs are in metres
+  // the clipped face itself: a rendered tile of shoots (tools/blender/build_hedge.py) laid on from three sides, so no shape can stretch it; paler
+  // where the season's growth is coming, darker toward the foot
+  const one = new THREE.DataTexture(new Uint8Array([255, 235, 0, 255]), 1, 1); one.needsUpdate = true;
+  const clipped = (k, color, roughness) => P.std({ map: TX['hedge_' + k], normalMap: TX['hedge_' + k + '_n'], roughness, color, vertexColors: true }, { key: 'clip', tri: { arm: one, scale: 1 / 0.36, moss: 0 }, extra: sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+{ float ha = vnoise(vWPos.xz * 1.6 + vWPos.y * 1.1), hb = vnoise(vWPos.xz * 6.3 - vWPos.y * 5.1); diffuseColor.rgb *= 0.70 + 0.40 * ha + 0.24 * hb;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.5, 1.34, 0.66), smoothstep(0.52, 0.9, hb) * 0.45 * smoothstep(-0.4, 0.7, twn.y)); }`); } });
   const HK = {
-    yew: { base: TX.hedge_yew ? P.std({ map: TX.hedge_yew, normalMap: TX.hedge_yew_n, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.85, color: new THREE.Color(1.5, 1.55, 1.4) }, { key: 'hyew' }) : P.std({ map: hedgeBase, roughness: 1, color: 0x8f9a8a }), card: P.std(cut({ map: TX.card_yew, normalMap: TX.card_yew_n, color: new THREE.Color(1.5, 1.55, 1.4), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72, envMapIntensity: 0.4 }), { sway: 0.025, swayH: 2, translucent: true, key: 'yew' }), depth: P.depth(TX.card_yew, {}), size: 0.2, dens: lite ? 110 : 300 },
-    box: { base: TX.hedge_box ? P.std({ map: TX.hedge_box, normalMap: TX.hedge_box_n, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.6, color: 0xf0f2ea }, { key: 'hbox' }) : P.std({ map: hedgeBase, roughness: 1, color: 0xb4c49a }), card: P.std(cut({ map: TX.card_box, normalMap: TX.card_box_n, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.55, envMapIntensity: 0.5 }), { sway: 0.02, swayH: 1, translucent: true, key: 'box' }), depth: P.depth(TX.card_box, {}), size: 0.135, dens: lite ? 170 : 420 },
+    yew: { base: clipped('yew', new THREE.Color(1.5, 1.55, 1.4), 0.86), card: P.std(cut({ map: TX.card_yew, normalMap: TX.card_yew_n, color: new THREE.Color(1.1, 1.15, 1.0), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.75, envMapIntensity: 0.4 }), { sway: 0.025, swayH: 2, translucent: true, key: 'yew' }), size: 0.085, dens: lite ? 0 : 190 },
+    box: { base: clipped('box', new THREE.Color(0.94, 0.95, 0.90), 0.62), card: P.std(cut({ map: TX.card_box, normalMap: TX.card_box_n, color: new THREE.Color(0.72, 0.76, 0.66), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.58, envMapIntensity: 0.5 }), { sway: 0.02, swayH: 1, translucent: true, key: 'box' }), size: 0.06, dens: lite ? 0 : 330 },
   };
+  // vertex colour for a clipped shape that has none of its own: the ground's shade at its foot
+  const footShade = (g, y0 = 0, k = 0.38) => { const p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const t = clamp((p.getY(i) - y0) / 0.4, 0, 1), v = 1 - k * (1 - t) * (1 - t); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = v; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
   function sweepGeo(pts, closed, W, H, kind) {
     const w = W / 2, rt = kind === 'box' ? w * 0.95 : Math.min(w * 0.55, H * 0.25), prof = [];
     prof.push([-w * 1.03, 0], [-w, (H - rt) * 0.5], [-w, H - rt]);
@@ -688,10 +702,11 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       for (let k = 0; k < np - 1; k++) s > 0 ? idx.push(c0, i * np + k + 1, i * np + k) : idx.push(c0, i * np + k, i * np + k + 1);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    return g;
+    return footShade(g);
   }
   const cardGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);   // sprig cards: stalk at the origin, tip up
-  function scatter(geo, card, depth, { size, dens, max = 60000, lift = [0.0, 0.03], outFrac = 0.5, bright = [1.3, 2.0], keep = null, flat = 0 }) {
+  const fuzz = [];   // stray shoots on the clipped faces, in four-metre pieces, drawn only near you
+  function scatter(geo, card, { size, dens, max = 60000, lift = [0.0, 0.03], outFrac = 0.5, bright = [1.3, 2.0], keep = null, flat = 0 }) {
     const P0 = geo.attributes.position, I = geo.index.array, tris = [];
     let area = 0; const A = new V3(), Bv = new V3(), C = new V3(), N = new V3(), E1 = new V3(), E2 = new V3();
     for (let t = 0; t < I.length; t += 3) { A.fromBufferAttribute(P0, I[t]); Bv.fromBufferAttribute(P0, I[t + 1]); C.fromBufferAttribute(P0, I[t + 2]);
@@ -715,32 +730,30 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       m.compose(p, q, s); for (let e = 0; e < 16; e++) mats.push(m.elements[e]);
       const br = lerp(bright[0], bright[1], rng()) * (0.86 + 0.18 * clamp(nrm.y, 0, 1)); cols.push(br * rr(0.92, 1.06), br, br * rr(0.86, 1.02));
     }
-    const n = cols.length / 3, mesh = new THREE.InstancedMesh(cardGeo, card, n);
-    mesh.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(mats), 16); mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cols), 3);
-    mesh.customDepthMaterial = depth; mesh.castShadow = true; mesh.receiveShadow = true; mesh.computeBoundingSphere(); scene.add(mesh);
-    return mesh;
+    const by = new Map(), n = cols.length / 3; for (let i = 0; i < n; i++) { const k = Math.floor(mats[i * 16 + 12] / 4) + ',' + Math.floor(mats[i * 16 + 14] / 4); let L = by.get(k); if (!L) by.set(k, L = []); L.push(i); }
+    for (const L of by.values()) { const M = new Float32Array(L.length * 16), C = new Float32Array(L.length * 3); L.forEach((i, j) => { for (let e = 0; e < 16; e++) M[j * 16 + e] = mats[i * 16 + e]; for (let e = 0; e < 3; e++) C[j * 3 + e] = cols[i * 3 + e]; });
+      const mesh = new THREE.InstancedMesh(cardGeo, card, L.length); mesh.instanceMatrix = new THREE.InstancedBufferAttribute(M, 16); mesh.instanceColor = new THREE.InstancedBufferAttribute(C, 3); mesh.receiveShadow = true; mesh.visible = false; mesh.computeBoundingSphere(); scene.add(mesh); fuzz.push(mesh); }
   }
-  // with the rendered clipped face under them, the sprig cards are only the few shoots that have grown out since the last clipping
-  const FUZZ = TX.hedge_yew ? 0.35 : 1;
-  const shellify = (geo, kind, k = 1) => scatter(geo, HK[kind].card, HK[kind].depth, { size: HK[kind].size * k * (TX.hedge_yew ? 0.75 : 1), dens: HK[kind].dens * FUZZ / (k * k), outFrac: TX.hedge_yew ? 0.85 : 0.5 });
+  // the few shoots that have grown out since the last clipping
+  const shellify = (geo, kind) => HK[kind].dens && scatter(geo, HK[kind].card, { size: HK[kind].size, dens: HK[kind].dens, outFrac: 0.8, bright: [0.85, 1.45] });
   function hedge(pts, closed, W, H, kind, solid = true) {
     const geo = sweepGeo(pts, closed, W, H, kind), base = new THREE.Mesh(geo, HK[kind].base);
     base.castShadow = base.receiveShadow = true; scene.add(base); shellify(geo, kind);
     aoLine(pts, W + 0.9, 0.5, closed);
     if (solid) for (const p of pts) block(p[0], p[1], W / 2 + 0.25);
   }
-  function topiary(x, z, kind, form, Hh, R) {
+  const TOP = {}, TOPD = { cone: [0.62, 2.4], spiral: [0.6, 2.55], tiers: [0.8, 2.87], cubeball: [0.58, 1.96], dome: [0.98, 1.0], column: [0.5, 3.0], peacock: [0.64, 2.32] };   // each shape's own radius and height
+  if (assets.models.topiary) { assets.models.topiary.updateMatrixWorld(true); assets.models.topiary.traverse(o => { if (!o.isMesh) return; const g = o.geometry.clone();
+    for (const k of ['position', 'normal']) { const a = g.attributes[k], f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); } g.setAttribute(k, new THREE.BufferAttribute(f, 3)); }
+    const c = g.attributes.color; if (c) { const f = new Float32Array(c.count * 3); for (let i = 0; i < c.count; i++) f[i * 3] = f[i * 3 + 1] = f[i * 3 + 2] = c.getX(i); g.setAttribute('color', new THREE.BufferAttribute(f, 3)); }
+    TOP[o.name] = g.applyMatrix4(o.matrixWorld); }); }
+  function topiary(x, z, kind, form, Hh, R, turn = 0) {
     let geo;
-    if (form === 'ball') geo = new THREE.SphereGeometry(R, 24, 16).translate(0, R * 0.9, 0);
-    else if (form === 'standard') { geo = new THREE.SphereGeometry(R, 22, 14).translate(0, Hh - R, 0); metalSegs.push([[x, 0, z], [x, Hh - R * 1.5, z], 0.03]); }   // a clipped ball on a clear stem
-    else if (form === 'cube') geo = new THREE.BoxGeometry(R * 2, Hh, R * 2, 5, 6, 5).translate(0, Hh / 2, 0);
-    else if (form === 'dome') geo = new THREE.SphereGeometry(1, 24, 12, 0, TAU, 0, Math.PI / 2).scale(R, Hh, R);
-    else if (form === 'tier') { const pts = []; for (let i = 0; i <= 36; i++) { const t = i / 36; pts.push(new THREE.Vector2(Math.max(0.01, R * (1 - 0.5 * t) * (0.2 + 0.8 * Math.pow(Math.abs(Math.sin(Math.PI * t * 3)), 0.6)) * Math.min(1, (1 - t) / 0.04)), t * Hh)); } geo = new THREE.LatheGeometry(pts, 24); }   // three stacked rounds: a "cake stand"
-    else { const pts = []; for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push(new THREE.Vector2(Math.max(0.01, R * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.02)), form === 'cone' ? 0.9 : 0.45) * (form === 'cone' ? 1 - t * 0.75 : 1)), t * Hh)); } geo = new THREE.LatheGeometry(pts, 24); }
-    const pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const v = new V3().fromBufferAttribute(pa, i), d = 1 + (vn2(v.x * 4 + x, v.y * 4 + v.z * 3, 8) - 0.5) * 0.08; pa.setXYZ(i, v.x * d, v.y, v.z * d); }
-    { const uv = geo.attributes.uv, P2 = geo.attributes.position; for (let i = 0; i < P2.count; i++) { const vx = P2.getX(i), vy = P2.getY(i), vz = P2.getZ(i), r = Math.hypot(vx, vz); uv.setXY(i, Math.atan2(vz, vx) * Math.max(r, 0.05), vy); } }   // in metres round and up
-    geo.computeVertexNormals(); geo.translate(x, 0, z);
-    const base = new THREE.Mesh(geo, HK[kind].base); base.castShadow = base.receiveShadow = true; scene.add(base); shellify(geo, kind, form === 'ball' ? 0.85 : 1);
+    if (TOP[form]) { const [r0, h0] = TOPD[form]; geo = TOP[form].clone().scale(R / r0, Hh / h0, R / r0).rotateY(turn); }   // cut in Blender (tools/blender/build_topiary.py)
+    else { geo = form === 'standard' ? new THREE.SphereGeometry(R, 40, 28).translate(0, Hh - R, 0) : new THREE.SphereGeometry(R, 40, 28).scale(1, 0.94, 1).translate(0, R * 0.86, 0);   // a ball on the ground, or on a clear stem
+      if (form === 'standard') metalSegs.push([[x, 0, z], [x, Hh - R * 1.5, z], 0.03]);
+      const pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const v = new V3().fromBufferAttribute(pa, i), d = 1 + (vn2(v.x * 5 + x, v.y * 5 + v.z * 4, 8) - 0.5) * 0.06; pa.setXYZ(i, v.x * d, v.y, v.z * d); } geo.computeVertexNormals(); footShade(geo, form === 'standard' ? Hh - 2 * R : 0, form === 'standard' ? 0.3 : 0.5); }
+    geo.translate(x, 0, z); const base = new THREE.Mesh(geo, HK[kind].base); base.castShadow = base.receiveShadow = true; scene.add(base); shellify(geo, kind);
     aoBlob(x, z, R * 2.2, 0.55); block(x, z, R + 0.2);
   }
   const AV = layout.avenue, CN = layout.canal;
@@ -757,7 +770,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   }
   for (const s of [-1, 1]) { const pts = []; for (let z = CN.z0 - 0.3; z <= CN.z1 + 0.31; z += 0.5) pts.push([s * 4.9, z]); hedge(pts, false, 0.4, 0.5, 'box'); }
   for (const s of [-1, 1]) for (let z = CN.z0 + 1.2; z <= CN.z1 - 1; z += 4.5) topiary(s * 5.8, z, 'yew', 'column', 3.2, 0.5);
-  { const b = layout.bench, pts = []; for (let a = Math.PI * 1.08; a <= Math.PI * 1.92; a += 0.16) pts.push([b.x + Math.cos(a) * 2.75, b.z + 1.0 + Math.sin(a) * 2.75]); hedge(pts, false, 0.8, 1.85, 'yew'); }
+  { const b = layout.bench, pts = []; for (let a = Math.PI * 1.08; a <= Math.PI * 1.92; a += 0.16) pts.push([b.x + Math.cos(a) * 3.12, b.z + 0.95 + Math.sin(a) * 3.12]); hedge(pts, false, 0.8, 1.85, 'yew'); }
 
   // --- formal structure: a steady rhythm of clipped shapes through the borders, topiary lawns either side of the great circle
   const free = (x, z, m) => layout.inWalls(x, z, m) && !(Math.abs(x) < 6 && z > 47.5) && layout.lamps.every(l => Math.hypot(l[0] - x, l[1] - z) > 1.6) && layout.trees.every(t => Math.hypot(t.x - x, t.z - z) > 3.2) && Math.hypot(x - layout.bench.x, z - layout.bench.z) > 4.2;
@@ -767,20 +780,21 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       const bx = s.x + s.ox * 1.98, bz = s.z + s.oz * 1.98; if (free(bx, bz, 0.6)) topiary(bx, bz, 'box', 'ball', 0, 0.33);            // box balls along the front edge
       if (k % 2 === 0) { const cx = s.x + s.ox * 4.4, cz = s.z + s.oz * 4.4; if (free(cx, cz, 1.0)) { if (k % 4 === 0) topiary(cx, cz, 'yew', 'cone', 2.3, 0.62); else { obelisks.push([cx, cz]); block(cx, cz, 0.4); } } } } }   // yew cones and rose obelisks alternating at the back
   for (const [x, z] of [[-3.1, 53.3], [3.1, 53.3], [19.1, 2.3], [19.1, -2.3], [-19.1, 2.3], [-19.1, -2.3]]) topiary(x, z, 'box', 'standard', 1.9, 0.42);
-  for (const sx of [-1, 1]) [['cone', 2.4, 0.7], ['tier', 2.6, 0.75], ['cone', 2.4, 0.7], ['cube', 1.3, 0.6], ['tier', 3.1, 0.9], ['cube', 1.3, 0.6], ['dome', 1.0, 0.85], ['column', 2.8, 0.5], ['dome', 1.0, 0.85]]
-    .forEach(([form, H, R], i) => topiary(sx * (12.2 + (i % 3) * 2.8), 8.7 + Math.floor(i / 3) * 2.8, 'yew', form, H, R));   // a topiary lawn: three by three
-  for (let q = 0; q < 4; q++) { const a = Math.PI / 4 + q * Math.PI / 2; topiary(Math.cos(a) * 9.85, Math.sin(a) * 9.85, 'yew', 'cone', 1.7, 0.45); }   // a cone at the heart of each parterre bed
+  for (const sx of [-1, 1]) [['cone', 2.4, 0.66], ['spiral', 2.6, 0.66], ['cone', 2.4, 0.66], ['cubeball', 1.95, 0.58], ['peacock', 2.45, 0.68], ['cubeball', 1.95, 0.58], ['dome', 0.95, 0.86], ['tiers', 2.9, 0.8], ['dome', 0.95, 0.86]]
+    .forEach(([form, H, R], i) => topiary(sx * (12.2 + (i % 3) * 2.8), 8.7 + Math.floor(i / 3) * 2.8, 'yew', form, H, R, form === 'peacock' ? sx * -0.9 : 0));   // a topiary lawn, three by three, a peacock in the middle of each
+  for (let q = 0; q < 4; q++) { const a = Math.PI / 4 + q * Math.PI / 2; topiary(Math.cos(a) * 9.85, Math.sin(a) * 9.85, 'yew', 'spiral', 2.0, 0.46, a); }   // a spiral at the heart of each parterre bed
 
   // ---------------------------------------------------------------- stone, brick, water
-  const ST = TX.white_plaster_02;
-  const stone = (o = {}) => P.std({ map: ST.diff, normalMap: ST.nor, color: o.color || 0xf0e8d6, roughness: 1, vertexColors: !!o.vc }, { tri: { arm: ST.arm, scale: o.scale || 0.55, moss: o.moss == null ? 1 : o.moss, wet: o.wet || 0 }, key: 'st' + (o.key || '') + (o.vc ? 'v' : '') });
-  const stoneMat = stone(), stoneWet = stone({ wet: 0.75, moss: 0.5, key: 'w' }), stoneFloor = stone({ wet: 1, moss: 1.4, color: 0x8f9a86, key: 'f' });
-  const stoneVC = stone({ vc: true }), stoneWetVC = stone({ wet: 0.75, moss: 0.5, key: 'w', vc: true });
-  const fountainVC = stone({ wet: 0.3, moss: 0.22, color: 0xfaf4e8, scale: 0.8, key: 'fn', vc: true });   // the carved fountains: pale, fine-grained, only damp
+  // limestone: one scan of worn, close-grained stone laid on from three sides, graded pale; carved work carries its own shade in its vertex colours
+  const stone = (o = {}) => P.std({ map: TX.gr_stone_c, normalMap: TX.gr_stone_n, color: o.color || new THREE.Color(1.62, 1.76, 1.86), roughness: 1, vertexColors: !!o.vc }, { tri: { arm: one, scale: o.scale || 0.6, moss: o.moss == null ? 0.6 : o.moss, wet: o.wet || 0, pack: true }, key: 'st' + (o.key || '') + (o.vc ? 'v' : '') });
+  const stoneMat = stone(), stoneWet = stone({ wet: 0.75, moss: 0.4, key: 'w' }), stoneFloor = stone({ wet: 1, moss: 1.2, color: new THREE.Color(0.92, 1.12, 1.02), key: 'f' });
+  const stoneVC = stone({ vc: true, moss: 0.35 }), stoneWetVC = stone({ wet: 0.6, moss: 0.4, key: 'w', vc: true });
+  const fountainVC = stone({ wet: 0.2, moss: 0.12, color: new THREE.Color(2.05, 2.2, 2.3), scale: 0.8, key: 'fn', vc: true });   // the carved fountains: pale, fine-grained, only damp
+  const templeVC = stone({ moss: 0.14, color: new THREE.Color(2.05, 2.2, 2.28), scale: 0.75, key: 'tm', vc: true });
   const BR = TX.castle_brick_02_red;
   const brickMat = P.std({ map: BR.diff, normalMap: BR.nor, aoMap: BR.arm, roughnessMap: BR.arm, roughness: 1, color: 0xe0d6d0 }, { key: 'brick' });
   const metalMat = P.std({ color: 0x1b1c1b, roughness: 0.42, metalness: 0.7 });
-  const kerbN = createKerbs({ scene, layout, lite, mat: stone({ moss: 0.55, color: 0xe6e2d6, scale: 0.9, key: 'kb' }) });
+  const kerbN = createKerbs({ scene, layout, lite, mat: stone({ moss: 0.4, color: new THREE.Color(1.3, 1.42, 1.5), scale: 0.9, key: 'kb' }) });
   const addMesh = (geo, mat, x = 0, z = 0, cast = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, 0, z); m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m; };
   // stonework from Blender: geometry with ambient occlusion baked into vertex colours, shaded with the same scanned stone
   const propParts = {}; if (assets.models.props) assets.models.props.traverse(o => { if (o.isMesh) propParts[o.name] = o.geometry; });
@@ -808,13 +822,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     const g = stoneParts[name]; if (!g) return false;
     const m = addMesh(g, name.startsWith('fountain') && g.attributes.color ? fountainVC : g.attributes.color ? (wetStone ? stoneWetVC : stoneVC) : (wetStone ? stoneWet : stoneMat), x, z); m.position.y = y; m.rotation.y = rotY; return true;
   };
-  const sheetC = (() => { const [c, g] = canvas(512, 512), r = PlantArt.rngOf(31);   // ribbons of falling water, broken into dashes
-    for (let i = 0; i < 280; i++) { const x = r() * 512, w = 0.7 + r() * 2.6, a0 = 0.14 + r() * 0.5; let y = -r() * 200;   // many fine threads, glassy rather than painted
-      while (y < 512) { const len = 40 + r() * 260, gr = g.createLinearGradient(0, y, 0, y + len); gr.addColorStop(0, 'rgba(240,248,252,0)'); gr.addColorStop(0.25, `rgba(240,248,252,${a0})`); gr.addColorStop(0.8, `rgba(250,253,255,${a0 * 0.8})`); gr.addColorStop(1, 'rgba(250,253,255,0)');
-        g.fillStyle = gr; g.fillRect(x, y, w, len); y += len + r() * 90; } }
-    return c; })();
-  const sheetT = texOf(sheetC, renderer);
-  const sheetMat = P.std({ map: sheetT, color: 0xe6f0f4, transparent: true, opacity: 0.72, roughness: 0.25, depthWrite: false, side: THREE.DoubleSide }, { key: 'sheet' });
+  const sheetMat = fallMaterial(U, COMMON);   // (follies.js)
   const foamC = (() => { const [c, g] = canvas(512, 64), r = PlantArt.rngOf(41); for (let i = 0; i < 2200; i++) { g.fillStyle = `rgba(250,252,255,${0.15 + r() * 0.5})`; g.beginPath(); g.arc(r() * 512, r() * 64 * r(), 0.8 + r() * 2.5, 0, TAU); g.fill(); } return c; })();
   const foamT = texOf(foamC, renderer);
   const foamMat = P.std({ map: foamT, transparent: true, depthWrite: false, roughness: 0.4 }, { key: 'foam' });
@@ -824,7 +832,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   const reflCam = new THREE.PerspectiveCamera();
   const ripples = Array.from({ length: 6 }, () => new THREE.Vector4());
   const waterMat = new THREE.ShaderMaterial({
-    uniforms: Object.assign({}, U, { tRefl: { value: reflRT.texture }, tWN: { value: TX.waternormals }, tFloor: { value: ST.diff }, uRes: { value: new THREE.Vector2(1, 1) }, uRipple: { value: ripples } }),
+    uniforms: Object.assign({}, U, { tRefl: { value: reflRT.texture }, tWN: { value: TX.waternormals }, tFloor: { value: TX.gr_stone_c }, uRes: { value: new THREE.Vector2(1, 1) }, uRipple: { value: ripples } }),
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: COMMON + `
       uniform sampler2D tRefl, tWN, tFloor; uniform vec2 uRes; uniform vec4 uRipple[6]; uniform vec3 uKeyCol; uniform vec3 uKeyDir; uniform float uExhibit;
@@ -862,7 +870,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   }
   function sheet(x, z, y0, y1, r0, r1) {
     const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new THREE.Vector2(r0 + (r1 - r0) * Math.sqrt(t), y0 - (y0 - y1) * t)); }   // a thrown sheet falls on a parabola
-    const geo = new THREE.LatheGeometry(pts, 96), uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(r0 * 1.4)), uv.getY(i) * (y0 - y1) / 1.6);
+    const geo = new THREE.LatheGeometry(pts, 128), uv = geo.attributes.uv, turns = r0 > 1.9 ? 16 : r0 > 0.9 ? 8 : 4; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * turns, uv.getY(i) * (y0 - y1));   // about a metre of lip, and a metre of fall, to one
     const m = addMesh(geo, sheetMat, x, z, false); m.renderOrder = 4;
     const rg = new THREE.RingGeometry(r1 - 0.08, r1 + 0.3, 128, 2), ru = rg.attributes.uv, rp = rg.attributes.position;   // foam where the sheet lands: polar uvs, so the bubbles run round the ring instead of across it
     for (let i = 0; i < ru.count; i++) { const px = rp.getX(i), py = rp.getY(i); ru.setXY(i, (Math.atan2(py, px) / TAU + 0.5) * Math.round(r1 * 5), (Math.hypot(px, py) - (r1 - 0.08)) / 0.38); }
@@ -938,6 +946,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     });
     const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 6; scene.add(pts);
   }
+  if (assets.models.temple) { createTemple({ scene, P, parts: bakedParts(assets.models.temple), stone: templeVC, metal: metalMat, block, stars: starCat }); aoBlob(layout.bench.x, layout.bench.z + 0.9, 3.3, 0.5); }   // the temple at the north end (follies.js)
   // urns on the setts apron (soil surface at y 1.24)
   for (let i = 0; i < 4; i++) {
     const a = Math.PI / 4 + i * Math.PI / 2, x = Math.cos(a) * 6.75, z = Math.sin(a) * 6.75;
@@ -984,7 +993,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       for (let i = 0; i < p.count; i++) { const u = p.getX(i) + L / 2, y = p.getY(i) + (B.h + 0.1) / 2; p.setXYZ(i, x0 + tx * u + nx * 0.02, y, z0 + tz * u + nz * 0.02); }
       const idx = g.index.array, a = new V3().fromBufferAttribute(p, idx[0]), b = new V3().fromBufferAttribute(p, idx[1]), c = new V3().fromBufferAttribute(p, idx[2]);
       if (new V3().crossVectors(b.sub(a), c.sub(a)).dot(new V3(nx, 0, nz)) < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
-      scatter(g, ivyMat, ivyDepth, { size: 0.62, dens: lite ? 9 : 20, outFrac: 0.12, flat: 0.6, lift: [0.01, 0.07], bright: [0.7, 1.15],
+      scatter(g, ivyMat, { size: 0.62, dens: lite ? 9 : 20, outFrac: 0.12, flat: 0.6, lift: [0.01, 0.07], bright: [0.7, 1.15],
         keep: (q, n) => { const u = (q.x * tx + q.z * tz), cover = vn2(u * 0.16 + nx * 7, q.y * 0.2 + nz * 3, 31) + 0.25 * vn2(u * 0.7, q.y * 0.9, 32) - q.y * 0.07; return cover > 0.62 && Math.abs(n.y) < 0.5; } });
     }
   }
@@ -1000,7 +1009,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     else if (assets.models.large_iron_gate) { const gate = assets.models.large_iron_gate; adopt(gate); const k = (layout.gate.hw * 2 + 0.04) / 2.96; gate.scale.setScalar(k); gate.position.set(layout.gate.x, 0, layout.gate.z); scene.add(gate); }
     for (let x = -layout.gate.hw; x <= layout.gate.hw; x += 0.25) block(x, layout.gate.z, 0.3);
     const bench = assets.models.painted_wooden_bench; adopt(bench);
-    { bench.scale.setScalar(1.18); bench.position.set(layout.bench.x, 0, layout.bench.z); scene.add(bench);
+    { bench.scale.setScalar(1.18); bench.position.set(layout.bench.x, heightAt(layout.bench.x, layout.bench.z), layout.bench.z); scene.add(bench);
       for (const dx of [-0.5, 0, 0.5]) block(layout.bench.x + dx, layout.bench.z, 0.45); aoBlob(layout.bench.x, layout.bench.z, 1.3, 0.5); }
     const cat = assets.models.concrete_cat_statue; adopt(cat);
     { const a = 0.92, r = layout.pools[0].r + 0.4, x = Math.cos(a) * r, z = Math.sin(a) * r; cat.scale.setScalar(0.44 / 0.28); cat.rotation.y = Math.atan2(x, z); cat.position.set(x, 0.67, z); scene.add(cat); }
@@ -1008,6 +1017,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   // metal: light-tunnel frames, light stalks (from the exhibit) and rose arches; plus the festoon bulbs
   const tubeSegs = metalSegs.slice();
   if (!propParts.lantern_metal) for (const [x, z] of lanterns) tubeSegs.push([[x, 0, z], [x, 0.62, z], 0.02], [[x, 0.6, z], [x, 0.66, z], 0.05], [[x, 0.78, z], [x, 0.8, z], 0.06]);
+  const roses = createRoses({ scene, P, U, tex: TX, lite }), caneMat = P.std({ color: 0x5d5a36, roughness: 0.8 }, { key: 'cane' }), ROSE_TINTS = [[1.02, 0.80, 0.78], [1.05, 1.0, 0.92], [1.0, 0.55, 0.60], [1.05, 0.86, 0.66]];   // shell pink, cream, deep rose, apricot
   const roseArch = ([ax, az, tx, tz]) => {
     const nx = -tz, nz = tx, Wd = 1.7, frames = [], archPid = registerPlant('roseDA', ax, 0, az);
     for (const d of [-0.22, 0.22]) {
@@ -1019,26 +1029,17 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     }
     if (ironParts.rose_arch) { const m = new THREE.Mesh(ironParts.rose_arch, metalMat); m.position.set(ax, 0, az); m.rotation.y = Math.atan2(-nz, nx); m.castShadow = m.receiveShadow = true; scene.add(m); }   // forged in Blender
     else for (let i = 4; i <= 20; i += 2) tubeSegs.push([frames[0][i].toArray(), frames[1][i].toArray(), 0.012]);
-    const L = LOOKS.roseDA, lr = LEAF_RECTS[L.leaf] || LEAF_RECTS.rose, lc = new THREE.Color(L.leafCol), archPal = pick(PALETTES.roseDA);
-    for (let i = 0; i < (lite ? 200 : 420); i++) {
-      const fi = rng() < 0.5 ? 0 : 1, u = rng() * 24, a = frames[fi][Math.floor(u)], b = frames[fi][Math.min(24, Math.floor(u) + 1)];
-      _p.copy(a).lerp(b, u % 1).add(new V3(rr(-0.25, 0.25), rr(-0.2, 0.25), rr(-0.25, 0.25)));
-      if (_p.y < 0.2) continue; curPid = archPid;
-      _q.setFromEuler(new THREE.Euler(rr(-1, 1), rr(0, TAU), rr(-1, 1))); _s.set(L.leafIn[0] * IN * 1.15, L.leafIn[1] * IN * 1.15, IN);
-      push(bucket(_p.x, _p.z).leafC, _p, _q, _s, _c.copy(lc).multiplyScalar(0.8 + 0.4 * rng()), lr);
-    }
-    for (let i = 0; i < 70; i++) {
-      const fi = rng() < 0.5 ? 0 : 1, u = 3 + rng() * 18, a = frames[fi][Math.floor(u)], b = frames[fi][Math.floor(u) + 1];
-      _p.copy(a).lerp(b, u % 1).add(new V3(rr(-0.2, 0.2), rr(-0.1, 0.2), rr(-0.2, 0.2))); curPid = archPid;
-      _q.setFromEuler(new THREE.Euler(rr(-1.2, 1.2), rr(0, TAU), rr(-1.2, 1.2))); const d = L.flIn * IN * rr(0.95, 1.25); _s.set(d, d, d);
-      push(bucket(_p.x, _p.z).rose, _p, _q, _s, _c.set(archPal[0]).multiplyScalar(rr(0.9, 1.08)), null, null, _c4.set(archPal[1]));
-    }
+    // canes up both sides and over, in leaf and flower (follies.js)
+    const D = a => a[Math.floor(rng() * a.length)], canes = []; for (let k = 0; k < 6; k++) { const f = frames[k % 2], from = k < 3 ? 0 : 24, dir = k < 3 ? 1 : -1, n = 13 + (k * 5) % 9, p = []; for (let i = 0; i <= n; i++) { const q = f[from + dir * i]; p.push(new V3(q.x + rr(-0.035, 0.035), q.y - (i ? 0 : 0.06), q.z + rr(-0.06, 0.06))); } canes.push({ p, r: [0.0095, 0.008, 0.006, 0.003] }); }
+    addMesh(tubes(canes, 6), caneMat);
+    if (roses) roses.on(r => { const u = Math.pow(r(), 0.8) * 12 * (r() < 0.5 ? 1 : -1) + 12, f = frames[r() < 0.5 ? 0 : 1], i = Math.min(23, Math.max(0, Math.floor(u))), p = f[i].clone().lerp(f[i + 1], u - i), up = Math.max(0, p.y - 2.0) / 0.8, s = Math.sign((p.x - ax) * nx + (p.z - az) * nz) || 1; return [p, new V3(nx * s * (1 - up * 0.8), up * 1.2, nz * s * (1 - up * 0.8))]; }, 250, 78, D(ROSE_TINTS));
     for (const s of [-1, 1]) addPlant('roseDA', ax + nx * s * (Wd + 0.3), az + nz * s * (Wd + 0.3), { scale: 0.75, salt: 9 });
   };
   for (const a of layout.arches) roseArch(a);
   for (const [x, z] of obelisks) { const w = 0.34, top = [x, 2.35, z], cs = [[-w, -w], [w, -w], [w, w], [-w, w]];   // a four-legged iron obelisk with a rose at its foot
     cs.forEach(([dx, dz], i) => { tubeSegs.push([[x + dx, 0, z + dz], top, 0.018]); for (const t of [0.3, 0.55, 0.78]) { const [ex, ez] = cs[(i + 1) % 4]; tubeSegs.push([[x + dx * (1 - t), 2.35 * t, z + dz * (1 - t)], [x + ex * (1 - t), 2.35 * t, z + ez * (1 - t)], 0.012]); } });
-    tubeSegs.push([top, [x, 2.5, z], 0.03]); addPlant('roseDA', x, z, { scale: 1.05, salt: 3 }); }
+    tubeSegs.push([top, [x, 2.5, z], 0.03]); addPlant('roseDA', x, z, { scale: 1.05, salt: 3 });
+    if (roses) roses.on(r => { const y = 0.25 + 1.95 * Math.pow(r(), 0.9), q = 0.40 * (1 - y / 2.35) + 0.05, a = r() * TAU; return [new V3(x + Math.cos(a) * q, y, z + Math.sin(a) * q), new V3(Math.cos(a), 0.25, Math.sin(a))]; }, 96, 30, ROSE_TINTS[Math.floor(ihash(Math.floor(x * 7), Math.floor(z * 7), 3) * 4)]); }
   {
     const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, false).translate(0, 0.5, 0), n = tubeSegs.length, im = new THREE.InstancedMesh(geo, metalMat, n);
     const m = new THREE.Matrix4(), a = new V3(), b = new V3(), q = new Q(), s = new V3();
@@ -1075,13 +1076,14 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     const cards = [];
     // --- trees from Blender: six forms, each a fused trunk-and-limb mesh plus some hundreds of leafy sprays, with how much sky each sees baked in
     const TV = {}, VAR = ['tree_round_a', 'tree_round_b', 'tree_weep', 'tree_birch', 'tree_oak', 'tree_cone'];
-    const OLD_BOUGHS = { tree_round_a: 1706, tree_round_b: 1714, tree_weep: 2039, tree_birch: 1584, tree_oak: 1996, tree_cone: 2076 };
     const NOM = { tree_round_a: [3.25, 7.0], tree_round_b: [3.25, 7.0], tree_weep: [3.25, 7.0], tree_birch: [2.1, 8.1], tree_oak: [4.0, 6.8], tree_cone: [2.5, 8.2] };   // each form's crown radius and top (build_trees.py)
-    if (assets.models.trees) assets.models.trees.traverse(o => { if (!o.isMesh) return; const m = /^(tree_.+)_(woodlo|wood|leaves)$/.exec(o.name); if (m) (TV[m[1]] = TV[m[1]] || {})[m[2]] = o.geometry; });
+    for (const [name, g] of Object.entries(bakedParts(assets.models.trees))) { const m = /^(tree_.+)_(woodlo|wood|leaves)$/.exec(name); if (m) (TV[m[1]] = TV[m[1]] || {})[m[2]] = g; }
     const blender = VAR.every(k => TV[k] && TV[k].wood && TV[k].leaves && TV[k].leaves.index && TV[k].leaves.attributes.uv), vCards = {}, woodM = {};
     const cardsOf = g => {   // each bough is a quad in the file; recover its frame (base, across, along) so it can be instanced
       const Pa = g.attributes.position, UVa = g.attributes.uv, Ca = g.attributes.color, I = g.index.array, out = [];
-      for (let t = 0; t + 5 < I.length; t += 6) { const ids = [...new Set([I[t], I[t + 1], I[t + 2], I[t + 3], I[t + 4], I[t + 5]])]; if (ids.length !== 4) continue; let bl, br, tl, tr;
+      const own = new Int32Array(Pa.count).fill(-1), quads = [];   // the packed file has its triangles in any order: put each pair back together
+      for (let t = 0; t < I.length; t += 3) { let q = -1; for (let k = 0; k < 3; k++) if (own[I[t + k]] >= 0) q = own[I[t + k]]; if (q < 0) { q = quads.length; quads.push([]); } for (let k = 0; k < 3; k++) { const v = I[t + k]; if (own[v] < 0) { own[v] = q; quads[q].push(v); } } }
+      for (const ids of quads) { if (ids.length !== 4) continue; let bl, br, tl, tr;
         for (const i of ids) { const p = new V3().fromBufferAttribute(Pa, i), right = UVa.getX(i) > 0.5, top = UVa.getY(i) < 0.5; if (top) { if (right) tr = p; else tl = p; } else if (right) br = p; else bl = p; }
         if (!bl || !br || !tl || !tr) continue;
         const base = bl.clone().add(br).multiplyScalar(0.5), x = br.clone().sub(bl), y = tl.clone().add(tr).multiplyScalar(0.5).sub(base), z = new V3().crossVectors(x, y).normalize().multiplyScalar(x.length());
@@ -1108,7 +1110,6 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       const dup = !far && kL > 1.25 ? 2 : 1, kb = dup > 1 ? kL * 0.76 : kL;   // a big tree near by has twice the sprays, each smaller, not bigger leaves
       for (let d = 0; d < dup; d++) { const Md = d ? M.clone().multiply(new THREE.Matrix4().makeRotationY(2.2)) : M;
         vCards[k].forEach((c, i) => { if (thin > 1 && i % thin) return; cards.push({ M: boughM(Md, c.m, kb), pid: tpid, c: Math.min(1.25, c.c * 1.35) * (0.93 + 0.14 * ihash(i, Math.floor(T.x * 9 + T.z * 5), 5)), sp: spOf(T), e: Math.pow(Math.min(1, Math.max(0, (c.c - 0.3) / 0.7)), 1.2) }); }); }
-      for (let i = 0; i < OLD_BOUGHS[k] * 2 / thin; i++) rng();   // (the garden's dice, thrown as often as when the crowns were made of small boughs: every bed stays planted as it was)
     };
     if (blender) {
       const thin = lite ? 2 : 1;
@@ -1119,6 +1120,21 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
         // unless the graphics setting says half. A bough is never enlarged to fill a crown: where more cover is wanted, it gets more leaves.
         const far = beyondWall(x, z) > 20;
         plantTree({ x, z, h, s: rr(1.2, 1.7), cy: h + rr(1.8, 2.6) * tall, A: A * wide, B: A * rr(0.75, 0.95) * tall, kind, sp }, far && !woodFull ? thin * 2 : thin, far); }
+      // under the wood: hazel and young maple, a bush of a couple of dozen sprays each, thickest where the wood begins, so that the eye stops among leaves and not at the horizon
+      { const r2 = PlantArt.rngOf(4177), R = (a, b) => a + (b - a) * r2(), bushes = [], open_ = [[JUNK_HEAP.x, JUNK_HEAP.z, 12], [-23.6, -43.4, 4], [46.2, 11.6, 4], [-44, 10, 5], [35.4, 63.4, 9], [-35.6, 62.8, 9.5], [35.8, -39.4, 8.5], [-35, -39, 9], [-64, -34, 14], [66, 50, 13], [4, -78, 11], [-58, 70, 10]];
+        const _w = new V3(), _u = new V3(), _f = new V3();
+        for (let n = 0; n < 5200 && bushes.length < (lite ? 90 : 230); n++) {
+          const rad = 88 * Math.sqrt(r2()), th = r2() * TAU, x = Math.cos(th) * rad, z = 12 + Math.sin(th) * rad, bw = beyondWall(x, z), keep = r2();
+          if (bw < 15.5 || rad > edgeR(x, z) - 6 || (Math.abs(x) < 7.5 && z > 55) || nearBrook(x, z, 1.6) || keep > 0.25 + 0.75 * Math.exp(-(bw - 15.5) / 14)) continue;
+          if (vn2(x * 0.075, z * 0.075, 51) < 0.44 || open_.some(q => Math.hypot(x - q[0], z - q[1]) < q[2])) continue;
+          if (bushes.some(b => Math.hypot(x - b[0], z - b[1]) < 1.9) || FIELD_TREES.some(t => Math.hypot(x - t[0], z - t[1]) < 1.3)) continue;
+          bushes.push([x, z]); const h = R(1.1, 2.5), w = h * R(0.5, 0.72), sp = SP_INDEX[r2() < 0.62 ? 'lime' : r2() < 0.6 ? 'rubrum' : 'papyrifera'], gy = heightAt(x, z), pid = registerPlant('tree', x, gy, z, x, gy + h * 0.55, z); treeSp[pid] = sp;
+          const m = Math.round(R(15, 22) * (lite ? 0.7 : 1) * (0.7 + 0.3 * h));
+          for (let i = 0; i < m; i++) { const a = i * 2.39996 + R(-0.4, 0.4), up = (i + 0.5) / m, el = 0.12 + 1.25 * up, rr0 = w * Math.sqrt(1 - up * up * 0.8), sz = R(0.62, 0.95) * (0.75 + 0.2 * h);
+            _u.set(Math.cos(a) * Math.cos(el) + R(-0.25, 0.25), Math.sin(el) * R(0.55, 1), Math.sin(a) * Math.cos(el) + R(-0.25, 0.25)).normalize(); _f.set(Math.cos(a) * 0.8 + R(-0.4, 0.4), 0.75 + R(-0.3, 0.3), Math.sin(a) * 0.8 + R(-0.4, 0.4)); _f.addScaledVector(_u, -_f.dot(_u)).normalize(); _w.crossVectors(_u, _f);
+            const px = x + Math.cos(a) * rr0 * 0.42, pz = z + Math.sin(a) * rr0 * 0.42, py = gy + 0.02 + (h - sz * 0.6) * up * 0.92;
+            cards.push({ M: new THREE.Matrix4().makeBasis(_w.clone().multiplyScalar(sz), _u.clone().multiplyScalar(sz), _f.clone().multiplyScalar(sz)).setPosition(px, py, pz), pid, c: 0.5 + 0.62 * up + R(-0.08, 0.08), sp, e: 0.2 + 0.6 * up }); } }
+        console.log('[garden] scrub: ' + bushes.length); }
       // bark: a scan for each form, laid on from three sides
       const one = new THREE.DataTexture(new Uint8Array([255, 235, 0, 255]), 1, 1); one.needsUpdate = true; const barks = {};
       const barkT = k => { const f = k.replace(/^tree_|~$/g, '').split('_')[0]; return barks[f] || (barks[f] = P.std({ map: TX[`bark_${f}_c`], normalMap: TX[`bark_${f}_n`], roughness: 1, vertexColors: true }, { tri: { arm: one, scale: f === 'birch' ? 0.95 : 0.7, moss: f === 'birch' ? 0.1 : 0.4 }, sway: 0.02, swayH: 9, key: 'barkT' })); };
@@ -1139,10 +1155,15 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       pair[1].visible = false; canopyLod.push(pair); }
     console.log(`[garden] trees: ${TREES.length}, ${cards.length} sprays`);
   }
+  // the entrance tunnel: iron hoops, wisteria (follies.js). It keeps its own place in the calendar, like any plant
+  const tunnelPid = registerPlant('tree', 0, 0, layout.tunnel.z0 - 4.2, 0, 2, layout.tunnel.z0 - 4.2);
+  const tunnel = createTunnel({ scene, P, U, tex: TX, T: layout.tunnel, metal: metalMat, lite, bark: P.std({ map: TX.bark_weep_c, normalMap: TX.bark_weep_n, roughness: 1, vertexColors: true, color: 0xd8c8b4 }, { tri: { arm: one, scale: 2.4, moss: 0.2 }, key: 'barkT' }) });
 
   // ---------------------------------------------------------------- planting
   const keepOut = [...layout.lamps.map(([x, z]) => [x, z, 0.45]), [layout.bench.x, layout.bench.z + 0.9, 2.9], ...treeSpecs.map(T => [T.x, T.z, 0.85])];
   const clear = (x, z) => { for (const [kx, kz, kr] of keepOut) if ((x - kx) ** 2 + (z - kz) ** 2 < kr * kr) return false; return true; };
+  // the beds are planted with the dice where they had got to when the garden was first laid out, so that nothing rebuilt before this moves a plant
+  rng = PlantArt.rngOf((1969 + Math.imul(lite ? 847967 : 3328903, 0x6D2B79F5)) >>> 0);
   // ---------------------------------------------------------------- planting design
   // Layered, matrix-style planting (after Oudolf & Kingsbury's "Planting: A New Perspective", Rainer & West's "Planting in
   // a Post-Wild World", Dunnett's naturalistic schemes), held inside the clipped English frame of hedges, box and yew:
@@ -1261,6 +1282,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     });
     im.customDepthMaterial = P.depth(TX.card_cover, { sway: 0.3, key: 'cover', grow: true, part: 'leaf' }); im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
   }
+  for (const g of globes) aoBlob(g.x, g.z, g.r * 1.5, 0.55);   // each globe's own shade under it
   maskTex.needsUpdate = true; mask2Tex.needsUpdate = true;
 
   // ---------------------------------------------------------------- bake the plant buckets into instanced meshes
@@ -1323,7 +1345,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       // a plant you set out: its size is its species' curve from the pot, held back by whatever crowds it
       plantState(PT.k[i], d, age, st, own ? sizeAt(PT.k[i], age, own) * PT.crowd[i] : undefined); ps[i * 4] = st[0]; ps[i * 4 + 1] = st[1]; ps[i * 4 + 2] = st[2]; ps[i * 4 + 3] = st[3];
       if (treeSp[i] !== undefined) { ps[i * 4 + 1] = d; ps[i * 4 + 3] = treeSp[i]; } }   // a tree's leaves read its own day and species (leaves.js)
-    texS.needsUpdate = true; if (plantModels) plantModels.touch();
+    texS.needsUpdate = true; if (plantModels) plantModels.touch(); { const d = ((DOY0 + PT.tau[tunnelPid]) % 365 + 365) % 365; tunnel.season(d); if (roses) roses.season(d); }
     leafFall.update(T => ((DOY0 + PT.tau[T.pid]) % 365 + 365) % 365);
   }
   // the year's leaf model: a table of every leaf class's pigments by day, and each species' fall
@@ -1468,9 +1490,10 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     if (plantModels) plantModels.update(camera);
     if (arbor) arbor.update();
     U.uCam.value.copy(camera.position); brook.update(dt, t, camera.position.x, camera.position.z);
-    sheetT.offset.y = (sheetT.offset.y - dt * 1.5) % 1; foamT.offset.x = (foamT.offset.x + dt * 0.05) % 1;
+    foamT.offset.x = (foamT.offset.x + dt * 0.05) % 1;
     TX.waternormals.offset.set(t * 0.011, t * 0.017);
     const cx = camera.position.x, cz = camera.position.z;
+    for (const f of fuzz) { const q = f.boundingSphere; f.visible = Math.hypot(q.center.x - cx, q.center.z - cz) - q.radius < 9; }
     for (const [a, b] of canopyLod) { const q = a.boundingSphere, far = Math.hypot(q.center.x - cx, q.center.z - cz) - q.radius * 0.7 > 40; a.visible = !far; b.visible = far; }
     for (const ch of chunks) {
       const d = Math.hypot(ch.x - cx, ch.z - cz);

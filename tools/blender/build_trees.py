@@ -253,6 +253,7 @@ want = dict(filepath=os.path.join(ROOT, 'assets', 'models', 'trees.gltf'), expor
 props = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
 bpy.ops.export_scene.gltf(**{k: v for k, v in want.items() if k in props})
 sys.path.insert(0, os.path.join(ROOT, 'tools')); import gltf_embed; gltf_embed.embed(want['filepath'])
+import subprocess; subprocess.run(['node', os.path.join(ROOT, 'tools', 'plants', 'compact.mjs'), '--uv', want['filepath'].replace('.gltf', '.json')], check=True)
 
 # a scene worth opening: textured leaves, the three trees in a row, sun and sky
 os.makedirs(os.path.join(ROOT, 'blender'), exist_ok=True)

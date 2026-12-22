@@ -15,7 +15,7 @@ import { createGamepad } from './gamepad.js';
 import { createTouchUI } from './touchui.js';
 import { load as loadGfx, save as saveGfx, PRESETS, pending as gfxPending } from './gfx.js';
 import { SPECIES as LEAF_SPECIES } from './senescence.js';
-import { heightAt, CENTRE, RIM, SPACE_GLSL, NEBULA, NEB_LIGHT, loadNebula, createBubble, createSpaceView, createLand, BROOK, nearBrook } from './field.js';
+import { heightAt, CENTRE, RIM, SPACE_GLSL, NEBULA, NEB_LIGHT, loadNebula, createBubble, createSpaceView, createLand, BROOK, nearBrook, TEMPLE } from './field.js';
 import { createWalling } from './walling.js';
 import { createJunk } from './junk.js';
 import { createMeadow } from './meadow.js';
@@ -191,20 +191,14 @@ const bulb = (x, y, z, c, size = 0.26, b = 1.5) => { light(x, y, z, c, size, b);
 
 // ------------------------------------------------------------------ tunnel of light arches over the entrance walk
 {
-  lpow = 0.16;
+  lpow = 0.075;
   const stops = [P.amber, P.rose, P.violet, P.cyan], T = layout.tunnel;
   for (let i = 0; i < T.n; i++) {
     const z = T.z0 - i * T.step, t = i / (T.n - 1) * (stops.length - 1), k = Math.min(Math.floor(t), stops.length - 2), f = t - k;
     const c = stops[k].map((v, j) => v * (1 - f) + stops[k + 1][j] * f);
     const W = T.W, H0 = 1.3;
     for (let y = 0.2; y < H0; y += 0.22) { bulb(-W, y, z, jit(c, .05)); bulb(W, y, z, jit(c, .05)); }
-    let prev = [W, H0, z];
-    for (let a = 0; a <= 32; a++) {
-      const ang = a / 32 * Math.PI, pt = [Math.cos(ang) * W, H0 + Math.sin(ang) * W, z];
-      bulb(pt[0], pt[1], pt[2], jit(c, .05));
-      if (a) metal(prev, pt, 0.016); prev = pt;
-    }
-    metal([-W, 0, z], [-W, H0, z], 0.02); metal([W, 0, z], [W, H0, z], 0.02);
+    for (let a = 0; a <= 32; a++) { const ang = a / 32 * Math.PI; bulb(Math.cos(ang) * W, H0 + Math.sin(ang) * W, z, jit(c, .05)); }   // (the iron they hang on, and the wisteria: follies.js)
   }
 }
 
@@ -315,6 +309,14 @@ lpow = 0.14;
       light(Math.cos(aa) * rad, 1.56 - droop, Math.sin(aa) * rad, jit(rng() < 0.85 ? P.gold : P.warm, .05), 0.2, 1.3);
     }
   }
+}
+
+// lamps under the water: round the foot of the great fountain and in its bowls, gold; in the two bowls on the cross walk, cool. And the temple's star
+{
+  const ring_ = (cx, cz, r, y, n, c, s, b, p) => { lpow = p; for (let i = 0; i < n; i++) { const a = (i + 0.5) / n * Math.PI * 2; light(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, c, s, b); } };
+  ring_(0, 0, 2.02, 0.40, 12, P.gold, 0.34, 1.5, 0.20); ring_(0, 0, 1.15, 1.80, 8, P.gold, 0.26, 1.4, 0.11); ring_(0, 0, 0.62, 3.02, 5, P.warm, 0.22, 1.4, 0.07); ring_(0, 0, 3.7, 0.38, 16, P.warm, 0.26, 1.2, 0.07);
+  for (const s of [-1, 1]) { ring_(s * 17.2, 0, 0.92, 0.40, 6, P.ice, 0.26, 1.4, 0.11); ring_(s * 17.2, 0, 0.5, 1.27, 4, P.ice, 0.18, 1.3, 0.05); }
+  lpow = 0.42; light(TEMPLE.x, TEMPLE.lamp, TEMPLE.z, P.warm, 0.75, 1.7);
 }
 
 // ------------------------------------------------------------------ textures
@@ -447,17 +449,23 @@ const globeMat = new THREE.ShaderMaterial({
     gl_Position = projectionMatrix * viewMatrix * w;
   }`,
   fragmentShader: COMMON + /* glsl */`
-  varying vec3 vW; varying vec3 vN; varying vec3 vC; varying vec3 vCtr;
+  varying vec3 vW; varying vec3 vN; varying vec3 vC; varying vec3 vCtr; uniform vec3 uKeyDir; uniform vec3 uKeyCol; uniform float uDay;
+  float n3(vec3 p){ return 0.5 * vnoise(p.xy * 1.0 + p.z * 1.7) + 0.5 * vnoise(p.yz * 1.1 - p.x * 1.3 + 5.0); }
+  vec3 around(vec3 d){ vec3 sky = mix(uFogColor * 1.25, uAmb * 2.6 + vec3(0.02, 0.03, 0.06) * (1.0 - uDay), smoothstep(-0.05, 0.6, d.y)), gnd = (uAmb * 1.5 + uSun * 0.5) * vec3(0.10, 0.15, 0.06); return mix(gnd, sky, smoothstep(-0.10, 0.06, d.y)) + uKeyCol * (0.35 * pow(max(dot(d, uKeyDir), 0.0), 12.0)); }   // roughly what lies about it
   void main(){
-    vec3 V = normalize(cameraPosition - vW);
-    float fr = 1.0 - max(dot(normalize(vN), V), 0.0);
-    float L = drainAt(vCtr + vec3(0.0,0.3,0.0));
-    float pulse = 0.85 + 0.15*sin(uTime*0.9 + vCtr.x*0.7 + vCtr.z*0.3);
-    float inner = pow(1.0 - fr, 1.6);
-    vec3 glow = vC * (0.18 + 1.25*inner) * L * pulse * uLightGain;
-    vec3 glass = (vec3(0.02,0.025,0.04) + uAmb*0.45 + uSun*0.25) * (0.3 + 1.5*fr*fr) * mix(1.0, L, 0.85);
-    vec3 col = glow + glass;
-    gl_FragColor = vec4(mix(uFogColor, col, fogF(distance(cameraPosition, vW))), 1.0);
+    vec3 V = normalize(cameraPosition - vW), N = normalize(vN); float nv = max(dot(N, V), 0.0), R = length(vW - vCtr);
+    float L = drainAt(vCtr + vec3(0.0,0.3,0.0)), pulse = 0.88 + 0.12*sin(uTime*0.9 + vCtr.x*0.7 + vCtr.z*0.3), id = fract(sin(dot(vCtr.xz, vec2(12.9, 78.2))) * 4375.5);
+    // through the glass: the way the eye's ray goes inside it, and the colour it gathers from the veils of coloured glass and the lamp at the heart
+    vec3 T = refract(-V, N, 0.68), acc = vec3(0.0); float chord = 2.0 * max(dot(-N, T), 0.0), g = 0.0;
+    for (int i = 0; i < 5; i++) { float s = (float(i) + 0.5) / 5.0 * chord; vec3 q = N + T * s; float r = length(q), tw = q.y * 2.4 + id * 6.3; q.xz = mat2(cos(tw), sin(tw), -sin(tw), cos(tw)) * q.xz;
+      float veil = smoothstep(0.50, 0.74, n3(q * vec3(2.6, 1.1, 2.6) + id * 9.0)) * smoothstep(1.0, 0.72, r); float core = exp(-r * r * 9.0);
+      acc += (mix(vC, vec3(1.0), 0.25) * core * 2.4 + mix(vC, vC.gbr, 0.22) * veil * 1.3 + vC * 0.16) * chord / 5.0; }
+    vec3 glow = acc * L * pulse * uLightGain * mix(1.0, 0.42, uDay);
+    vec3 out_ = refract(T, -normalize(N + T * chord), 1.47); if (dot(out_, out_) < 0.1) out_ = reflect(T, -N);
+    float F = 0.04 + 0.96 * pow(1.0 - nv, 5.0); vec3 H = normalize(uKeyDir + V), refl = around(reflect(-V, N)) + uKeyCol * pow(max(dot(N, H), 0.0), 900.0) * 30.0;
+    vec3 body = around(out_) * mix(vec3(0.72), vC * 1.1, 0.45) * (0.35 + 0.65 * nv) * mix(1.0, L, 0.85);   // the garden upside down in it, tinted
+    vec3 col = mix(body + glow, refl * mix(1.0, L, 0.85), F) + vC * pow(1.0 - nv, 2.5) * 0.22 * L * uLightGain;
+    gl_FragColor = vec4(mix(uFogColor, gshift(col, vW), fogF(distance(cameraPosition, vW))), 1.0);
   }`,
 });
 
@@ -472,7 +480,7 @@ let lightPts = null;
   const pts = new THREE.Points(g, pointsMat); pts.frustumCulled = false; pts.renderOrder = 2; scene.add(pts); lightPts = pts;
 }
 {
-  const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 28, 18), globeMat, globes.length);
+  const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 48, 32), globeMat, globes.length);
   const m = new THREE.Matrix4(), col = new THREE.Color();
   globes.forEach((g, i) => { m.compose(new THREE.Vector3(g.x, g.y, g.z), new THREE.Quaternion(), new THREE.Vector3(g.r, g.r, g.r)); im.setMatrixAt(i, m); im.setColorAt(i, col.setRGB(...g.c)); });
   im.frustumCulled = false; scene.add(im);
@@ -595,13 +603,13 @@ let moon, moonHalo, envSkyMat, starsObj = null, starsGeo = null, spaceView = nul
   moon.renderOrder = -1; scene.add(moon);
   moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), r = x.createRadialGradient(64, 64, 0, 64, 64, 64);
     r.addColorStop(0, 'rgba(255,255,255,0.5)'); r.addColorStop(0.25, 'rgba(255,255,255,0.12)'); r.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = r; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })(),
-    blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0x8899bb }));
+    blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, color: 0x8899bb }));
   moonHalo.renderOrder = -1; scene.add(moonHalo);
 }
 
 // ------------------------------------------------------------------ the garden itself
 scene.fog = new THREE.FogExp2(0x000000, U.uFogDensity.value);
-const garden = createGarden({ scene, renderer, U, COMMON, layout, assets, treeSpecs, metalSegs: METAL, bulbs: BULBS, lanterns: LANTERNS, low: LITE, grassScale: G.grass, reflScale: G.refl, woodFull: G.wood !== 'half' });
+const garden = createGarden({ scene, renderer, U, COMMON, layout, assets, treeSpecs, metalSegs: METAL, bulbs: BULBS, lanterns: LANTERNS, low: LITE, grassScale: G.grass, reflScale: G.refl, woodFull: G.wood !== 'half', starCat, globes });
 // your own body: a cel-shaded hard suit you see when you look down, and that casts your shadow
 const body = assets.models.astronaut ? createBody({ model: assets.models.astronaut, U, COMMON }) : null;
 if (body) { scene.add(body.root); body.setEnabled(S.body && !QS.has('nobody')); }
@@ -1626,7 +1634,8 @@ function applyTimeOfDay() {
   scene.fog.color.copy(U.uFogColor.value);
   refreshEnv(`${Math.round(sy * 80)}|${Math.round(day * 20)}|${Math.round(twi * 10)}|${Math.round(WX.over * 4)}`, clock.elapsedTime);
   renderer.toneMappingExposure = (1.05 + 0.12 * day) * S.exposure;   // (for what still draws straight to the screen: the film's own shots)
-  holeMat.uniforms.uExpose.value = (1.55 - 0.1 * day) * S.exposure; holeMat.uniforms.uLook.value.set(1.3 - 0.06 * day, 1.3 - 0.24 * day, 1 - 0.5 * day);
+  U.uExhibit.value = 2.6 * (1 - 0.74 * day);   // by day a lantern is a small thing
+  holeMat.uniforms.uExpose.value = (1.55 - 0.1 * day) * (1 + 0.55 * U.uOut.value * (1 - day)) * S.exposure; holeMat.uniforms.uLook.value.set(1.3 - 0.06 * day, 1.3 - 0.24 * day, 1 - 0.5 * day);
   U.uFogDensity.value = (0.0125 - 0.0072 * day) * S.fog * (1 + 3.2 * WX.fog + 0.7 * WX.rain + 1.2 * WX.snow); scene.fog.density = U.uFogDensity.value;
   bloom.threshold = 0.62 + 0.5 * day; bloom.strength = (0.75 - 0.3 * day) * S.bloom;
 }
@@ -2106,7 +2115,7 @@ function update(dt, t) {
     lu.uLensB.value[i].set(v.R, v.wake, 0, 0); lu.uLensC.value[i].copy(v.col);
   });
   { const G = voidSlots[GIANT]; if (!G) U.uDiskGlow.value.set(0, 0, 0); if (G) { diskU.uGiant.value.set(G.pos.x, G.pos.y, G.pos.z, G.R); diskU.uGW.value = 0.25 + 0.75 * G.wake;
-      U.uDiskPos.value.copy(G.pos); U.uDiskGlow.value.set(1.0, 0.62, 0.32).multiplyScalar(0.55 * (0.2 + 0.8 * G.wake)); } }
+      U.uDiskPos.value.copy(G.pos); U.uDiskGlow.value.set(1.0, 0.62, 0.32).multiplyScalar(0.95 * (0.35 + 0.65 * G.wake)); } }
   const Lhere = drainAtJS(tmpP.copy(player)); OUT.light = Lhere; OUT.near = near;
   lensMat.uniforms.uAspect.value = innerWidth / innerHeight;
   { const lu = lensMat.uniforms, th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), G = voidSlots[GIANT];

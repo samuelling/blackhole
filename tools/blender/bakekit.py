@@ -85,3 +85,32 @@ def shoot(path, W, H, mat, samples, bg=(0, 0, 0), transparent=False, raw=True, d
 
 
 def srgb(x): x = np.clip(x, 0, 1); return np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
+
+
+unit = lambda v: v / (np.linalg.norm(v) + 1e-9)
+class Bag:
+    def __init__(s): s.V, s.F, s.C, s.n = [], [], [], 0
+    def patch(s, f, nu, nv, col):
+        u, v = np.meshgrid(np.linspace(0, 1, nu), np.linspace(0, 1, nv)); P = np.array([f(a, b) for a, b in zip(u.ravel(), v.ravel())]); C = np.array([col(a, b) for a, b in zip(u.ravel(), v.ravel())]); s.V.append(P); s.C.append(C); s.F.append(np.array([(j * nu + i, j * nu + i + 1, (j + 1) * nu + i + 1, (j + 1) * nu + i) for j in range(nv - 1) for i in range(nu - 1)]) + s.n); s.n += len(P)
+    def tube(s, P, r0, r1, c, k=6):
+        P = np.array(P); n = len(P); T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); X = np.cross(T, [.3, .2, 1.0]); X /= np.linalg.norm(X, axis=1, keepdims=True); Y = np.cross(X, T); r = np.linspace(r0, r1, n)[:, None]; V = np.stack([P + (X * math.cos(a) + Y * math.sin(a)) * r for a in np.arange(k) / k * math.tau], 1).reshape(-1, 3)
+        s.V.append(V); s.C.append(np.tile(c, (len(V), 1))); s.F.append(np.array([(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(n - 1) for i in range(k)]) + s.n); s.n += len(V)
+    def build(s, name): return mesh(name, np.concatenate(s.V), np.concatenate(s.F), np.concatenate(s.C))
+def leaflet(B, p, d, n, ln, wd, col):
+    y = unit(d); z = unit(n - y * (n @ y)); x = np.cross(y, z); w = lambda v: math.sin(math.pi * v ** .82) ** .85 * (1 - .25 * v)
+    B.patch(lambda u, v: p + x * (u - .5) * wd * w(min(1, max(0, v))) + y * v * ln + z * (abs(u - .5) * wd * .45 * w(v) - .35 * v * v * ln * .5 + .02 * ln * math.sin(v * 9 + u * 5)), 5, 9, lambda u, v: col * ((1.42 if abs(u - .5) < .08 else 1.0) * (.86 + .2 * v)))
+
+def take(fn, w, h, WW, HH, over=2):
+    """Photograph what fn(bag) puts in a w x h metre frame hung from the middle of its top edge: colour with its own shadows, cut-out, facing."""
+    import cv2, scipy.ndimage as ndi
+    reset(); B = Bag(); fn(B); B.build('m'); camera(0, -h / 2, w, h); un = lambda q: q[..., :3] / np.maximum(q[..., 3:], 1e-3)
+    c = shoot('/tmp/w_c.png', WW * over, HH * over, mat_attr('Col'), 20, transparent=True); n = shoot('/tmp/w_n.png', WW * over, HH * over, mat_normal(), 16, transparent=True); a = shoot('/tmp/w_a.png', WW * over, HH * over, mat_white(), 40, bg=(1, 1, 1))[..., 0]
+    rgb = un(c) * (.20 + .90 * np.clip(a, 0, 1) ** 1.4)[..., None]; i = ndi.distance_transform_edt(c[..., 3] < .4, return_distances=False, return_indices=True); rgb, nn = rgb[i[0], i[1]], un(n)[i[0], i[1]]; dn = lambda q: cv2.resize(q, (WW, HH), interpolation=cv2.INTER_AREA)
+    al = dn(c[..., 3]); al[:, :1] = al[:, -1:] = 0; print('cover', round(float((al > .5).mean()), 3), flush=True); return dn(rgb), al, dn(nn)
+def save_atlas(name, W, H, parts):
+    """parts: [(x, y, (rgb, alpha, normal))]. Writes assets/tex/<name>.webp and <name>_n.webp."""
+    from PIL import Image
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', 'tex'); img = np.zeros((H, W, 4), np.float32); nor = np.zeros((H, W, 3), np.float32); nor[:] = (.5, .5, 1); u8 = lambda q: (np.clip(q, 0, 1) * 255 + .5).astype(np.uint8)
+    for x, y, (c, a, n) in parts: h, w = a.shape; img[y:y + h, x:x + w, :3] = c; img[y:y + h, x:x + w, 3] = a; nor[y:y + h, x:x + w] = n
+    Image.fromarray(np.dstack([u8(srgb(img[..., :3])), u8(img[..., 3])])).save(os.path.join(out, name + '.webp'), quality=86, alpha_quality=90, method=6, exact=True); Image.fromarray(u8(nor)).save(os.path.join(out, name + '_n.webp'), quality=84, method=6)
+    print(*(f"{f}.webp {os.path.getsize(os.path.join(out, f + '.webp')) // 1024} KB" for f in (name, name + '_n')))

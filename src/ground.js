@@ -105,7 +105,7 @@ Slab slabAt(vec2 p, vec2 dpx, vec2 dpy, float px){
   return S; }`;
 
 // ----------------------------------------------------------------------- the ground itself, and the grass on it
-export function createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale, rng }) {
+export function createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale }) {
   const groundMat = P.std({ color: 0xffffff, roughness: 1 }, {
     key: 'ground2', extra: sh => {
       Object.assign(sh.uniforms, { tTC: { value: TX.gr_turf_c }, tTN: { value: TX.gr_turf_n }, tSC: { value: TX.gr_soil_c }, tSN: { value: TX.gr_soil_n }, tLC: { value: TX.gr_lime_c }, tLN: { value: TX.gr_lime_n }, tCC: { value: TX.gr_chip_c }, tCN: { value: TX.gr_chip_n }, tPC: { value: TX.gr_stone_c } });
@@ -172,7 +172,7 @@ diffuseColor.rgb *= gAlb;`)
   // while each blade widens a little (as √d), so there is no ring where one tier hands over to the next. Which tufts are kept is each
   // one's own dice against the density wanted there, and a tuft near its threshold is short, so they grow in as you approach and never pop.
   // Mown grass is too short to see past about 15 m and shrinks into the turf under it, whose colour it shares; meadow grass carries on.
-  const n0 = [lite ? 46000 : 150000, lite ? 39000 : 126000, lite ? 38000 : 125000].map(v => Math.round(v * grassScale)); for (let i = (n0[0] + n0[1] + n0[2]) * 4; i > 0; i--) rng();   // (the garden's own dice, thrown as often as before: everything placed after this stands where it always has)
+  const n0 = [lite ? 46000 : 150000, lite ? 39000 : 126000, lite ? 38000 : 125000].map(v => Math.round(v * grassScale));
   const K = 0.56, N0 = Math.round(n0[0] * K), N1 = Math.round(n0[1] * K), N2 = Math.round(n0[2] * K), N = N0 + N1 + N2, T0 = 12, T1 = 28, T2 = 80, RHO = [N0 / (T0 * T0), N1 / (T1 * T1), N2 / (T2 * T2)], DREF = 2.4, WS = Math.min(2, Math.max(1, Math.sqrt(580 / RHO[0])));
   const geo = new THREE.InstancedBufferGeometry(), pos = [], idx = [], T = [0, 0.4, 0.74];
   for (let b = 0; b < 3; b++) { const o = b * 7; for (const t of T) pos.push(-0.5, t, b, 0.5, t, b); pos.push(0, 1, b); for (let k = 0; k < 2; k++) { const a = o + k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } idx.push(o + 4, o + 5, o + 6); }

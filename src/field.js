@@ -23,8 +23,12 @@ function baseH(x, z) {
 export const BROOK = makeBrook(baseH, edgeR, CENTRE);
 /** The ground as it is cut: down into the brook's channel and the pond. */
 export function terrainAt(x, z) { const b = baseH(x, z); return b - BROOK.carve(x, z, b); }
-/** The ground you walk and plant on: the cut ground, but the slabs over the brook are floor too. */
-export function heightAt(x, z) { const b = baseH(x, z); return BROOK.onDeck(x, z) ? b + 0.04 : b - BROOK.carve(x, z, b); }
+/** The temple at the north end of the long walk (tools/blender/build_temple.py): its middle, the height of its floor, its steps' and its columns' radius,
+ *  the columns' bearings from its front, and how high its lamp hangs. */
+export const TEMPLE = { x: 0, z: -27.1, h: 0.16, r: 2.36, rc: 1.78, columns: [28, 72, 115, 158, -158, -115, -72, -28], lamp: 2.86 };
+const templeH = (x, z) => { const r = Math.hypot(x - TEMPLE.x, z - TEMPLE.z); return r > 2.42 ? 0 : TEMPLE.h * (1 - 0.5 * ss(2.26, 2.42, r) - 0.5 * ss(1.98, 2.12, r)); };   // two steps
+/** The ground you walk and plant on: the cut ground, but the slabs over the brook, and the temple's steps and floor, are ground too. */
+export function heightAt(x, z) { const b = baseH(x, z); return BROOK.onDeck(x, z) ? b + 0.04 : b - BROOK.carve(x, z, b) + templeH(x, z); }
 /** True within m metres of the brook's or the pond's banks: nothing is planted or stood there. */
 export const nearBrook = (x, z, m = 0) => BROOK.bank(x, z) < m;
 /** How deep the ground is cut here for the brook or the pond (m; 0 away from them). */
@@ -136,7 +140,7 @@ void main(){
   float lightLevel = 0.06 + 0.5 * uDay;
   // the film drains: thick and banded with colour low down, thinning to almost nothing overhead, where you look straight out
   float hgt = clamp(abs(vW.y - 2.0) / ${(BUBBLE.y + BUBBLE.R).toFixed(1)}, 0.0, 1.0), low = exp(-hgt * 5.5) * mix(0.26, 1.0, smoothstep(-8.0, 8.0, vW.y - 2.0)), bands = 0.5 + 0.5 * sin(hgt * 90.0 + th * 9.0);
-  vec3 c = irid * lightLevel * (fres * 0.9 + low * (0.3 + 0.5 * bands) + 0.012) * (0.55 + 0.45 * fbm(q.xy * 3.0 + uTime * 0.03));
+  vec3 c = irid * lightLevel * (fres * 0.9 + low * (0.3 + 0.5 * bands * (1.0 - uOut)) * (1.0 - 0.6 * uOut) + 0.012) * (0.55 + 0.45 * fbm(q.xy * 3.0 + uTime * 0.03));
   c += vec3(0.6, 0.75, 1.0) * pow(1.0 - nv, 6.0) * 0.9 * lightLevel;   // the bright edge where the skin turns away
   vec3 L = uSunDir.y > -0.08 ? uSunDir : uMoonDir; float sp = pow(max(dot(reflect(-L, N), V), 0.0), 240.0);
   c += (uSunDir.y > -0.08 ? vec3(1.0, 0.93, 0.8) * 2.2 : vec3(0.6, 0.7, 1.0) * 0.5) * sp;           // the sun or the moon glinting off the inside
@@ -212,7 +216,7 @@ void main(){
   vCol = mix(vec3(1.0, 0.70, 0.38), vec3(0.62, 0.78, 1.0), smoothstep(0.35, 0.9, fract(aSeed.x * 91.7))) * (0.12 + 0.55 * fract(aSeed.y * 57.3) + 1.2 * big) * clamp(clear, 0.0, 1.0) * fade * uOut * 0.42 * min(1.0, (0.10 + 0.5 * big) / (d * 0.0009) + 0.25);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`,
-    fragmentShader: /* glsl */`varying vec3 vCol; varying vec2 vQ; void main(){ float a = exp(-vQ.x * vQ.x * 3.5) * smoothstep(0.0, 0.10, vQ.y) * pow(1.0 - vQ.y, 1.8); gl_FragColor = vec4(vCol * a, 1.0); }`,
+    fragmentShader: /* glsl */`varying vec3 vCol; varying vec2 vQ; void main(){ float a = exp(-vQ.x * vQ.x * 3.5) * smoothstep(0.0, 0.10, vQ.y) * pow(max(1.0 - vQ.y, 0.0), 1.8); gl_FragColor = vec4(vCol * a, 1.0); }`,
   }));
   streaks.frustumCulled = false; streaks.renderOrder = 6; group.add(streaks);
   return { group, centre: C, radius: R, update(out) { group.visible = out > 0.001; } };
@@ -248,28 +252,37 @@ export function createLand(U) {
     });
   }
   for (let t = 0; t < NT; t++) for (let k = 0; k < NR - 1; k++) { const t1 = (t + 1) % NT, a = t * NR + k, b = t1 * NR + k, c = a + 1, d = b + 1; idx.push(a, c, b, b, c, d); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1)); geo.setIndex(idx); geo.computeBoundingSphere();
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1)); geo.setIndex(idx); geo.computeVertexNormals(); geo.computeBoundingSphere();
+  const flat = c => { const t = new THREE.DataTexture(new Uint8Array(c), 1, 1); t.needsUpdate = true; return t; }, tR = { value: flat([120, 112, 100, 255]) }, tN = { value: flat([128, 128, 128, 255]) };
+  const TL = new THREE.TextureLoader(), base = new URL('../assets/tex/', import.meta.url).href; for (const [f, u, srgb] of [['gr_rock_c', tR, true], ['gr_rock_n', tN, false]]) TL.load(base + f + '.webp', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; u.value = t; }, undefined, () => {});   // a plain stone colour until it has come
   const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, fog: false, uniforms: { uSunDir: U.uSunDir, uMoonDir: U.uMoonDir, uDay: U.uDay, uHead: U.uHead },
-    vertexShader: /* glsl */`attribute float aDepth; varying vec3 vW; varying float vDepth; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vDepth = aDepth; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: /* glsl */`uniform vec3 uSunDir; uniform vec3 uMoonDir; uniform float uDay; uniform vec3 uHead; varying vec3 vW; varying float vDepth;
+    side: THREE.DoubleSide, fog: false, uniforms: { uKeyDir: U.uKeyDir, uKeyCol: U.uKeyCol, uMoonDir: U.uMoonDir, uDay: U.uDay, uHead: U.uHead, tRock: tR, tRockN: tN },
+    vertexShader: /* glsl */`attribute float aDepth; varying vec3 vW; varying vec3 vNs; varying float vDepth; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vNs = normal; vDepth = aDepth; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */`uniform vec3 uKeyDir; uniform vec3 uKeyCol; uniform vec3 uMoonDir; uniform float uDay; uniform vec3 uHead; uniform sampler2D tRock; uniform sampler2D tRockN; varying vec3 vW; varying vec3 vNs; varying float vDepth;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.0, 5.0); a *= 0.5; } return s; }
+// the scan, laid on from three sides at one size: its colour, and the way it tips the surface
+void tri(vec3 p, vec3 n, float k, out vec3 c, out vec3 b){ vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z; vec2 x = p.zy * k, y = p.xz * k, z = p.xy * k;
+  c = texture2D(tRock, x).rgb * w.x + texture2D(tRock, y).rgb * w.y + texture2D(tRock, z).rgb * w.z; vec2 nx = texture2D(tRockN, x).xy * 2.0 - 1.0, ny = texture2D(tRockN, y).xy * 2.0 - 1.0, nz = texture2D(tRockN, z).xy * 2.0 - 1.0;
+  b = vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz.x, nz.y, 0.0) * w.z; }
 void main(){
-  vec3 V = normalize(cameraPosition - vW), N = normalize(cross(dFdx(vW), dFdy(vW))); if (dot(N, V) < 0.0) N = -N;   // broken rock: each face its own plane
+  vec3 V = normalize(cameraPosition - vW), Ng = normalize(cross(dFdx(vW), dFdy(vW))), Ns = normalize(vNs); if (dot(Ng, V) < 0.0) Ng = -Ng; if (dot(Ns, Ng) < 0.0) Ns = -Ns; vec3 N = normalize(mix(Ns, Ng, 0.35));   // broken rock: part each face its own plane, part one mass
   float az = atan(vW.z - ${CENTRE.z.toFixed(1)}, vW.x - ${CENTRE.x.toFixed(1)});
   vec2 p = vec2(az * 34.0, vW.y * 0.5); float n = fbm(p), n2 = fbm(p * 3.7 + 9.0);
   float d = max(vDepth, 0.0) + (n - 0.5) * 2.0 * smoothstep(0.3, 3.0, vDepth);
-  vec3 top = vec3(0.05, 0.034, 0.02), sub = vec3(0.14, 0.09, 0.048), rock = mix(vec3(0.11, 0.1, 0.095), vec3(0.2, 0.175, 0.15), n2);
-  float beds = 0.5 + 0.5 * sin(vW.y * 1.7 + n * 5.0 + az * 3.0); rock *= 0.7 + 0.42 * smoothstep(0.35, 0.65, beds);
+  vec3 cA, bA, cB, bB; tri(vW + 40.0 * n, N, 1.0 / 26.0, cA, bA); tri(vW, N, 1.0 / 6.5, cB, bB);
+  float beds = 0.5 + 0.5 * sin(vW.y * 1.1 + n * 5.0 + az * 3.0); vec3 rock = cA * (0.35 + 0.65 * cB / max(dot(cB, vec3(0.333)), 0.02) * dot(cB, vec3(0.333)) * 4.2) * mix(vec3(0.86, 0.88, 0.95), vec3(1.14, 1.0, 0.84), smoothstep(0.3, 0.7, beds));
   rock *= 1.0 - 0.5 * smoothstep(0.62, 0.7, fbm(vec2(az * 9.0, vW.y * 0.09) + 3.0));                       // joints and overhangs
-  vec3 col = mix(mix(top, sub, smoothstep(0.7, 2.8, d)), rock, smoothstep(3.6, 9.0, d));
+  float lowf = smoothstep(4.0, 9.0, d); N = normalize(N + (bA * 0.9 + bB * 0.55) * lowf);
+  vec3 top = vec3(0.05, 0.034, 0.02), sub = vec3(0.14, 0.09, 0.048), col = mix(mix(top, sub, smoothstep(0.7, 2.8, d)), rock, smoothstep(3.6, 9.0, d));
+  col = mix(col, vec3(0.045, 0.075, 0.022), smoothstep(0.52, 0.72, fbm(p * 1.3 + 4.0)) * smoothstep(-0.25, 0.5, N.y) * (1.0 - smoothstep(8.0, 34.0, d)) * 0.8);                        // moss on the ledges near the top
   float root = smoothstep(0.84, 0.97, vn(vec2(az * 300.0, 3.0))) * (1.0 - smoothstep(0.8, 2.5 + 9.0 * vn(vec2(az * 70.0, 7.0)), d)) * step(0.2, d);   // roots left hanging
   col = mix(col, vec3(0.32, 0.25, 0.17), root * 0.8);
-  bool sunUp = uSunDir.y > -0.08; vec3 L = sunUp ? uSunDir : uMoonDir; float sun = max(dot(N, L), 0.0) * (sunUp ? 2.4 * uDay : 0.12);
-  vec3 lit = vec3(0.05, 0.055, 0.07) + vec3(0.3, 0.31, 0.34) * uDay * (0.6 + 0.4 * N.y) + vec3(1.0, 0.96, 0.9) * sun + vec3(1.0, 0.62, 0.28) * (0.1 + 0.9 * max(dot(N, uHead), 0.0)) * 0.3;
-  gl_FragColor = vec4(col * lit, 1.0);
+  float hd = dot(N, uHead), rim = pow(1.0 - max(dot(N, V), 0.0), 3.0), night = 1.0 - uDay, occ = 0.55 + 0.45 * smoothstep(-0.9, 0.3, N.y);   // by day the sun; by night the nebula, warm on the side that faces it, the deep blue of the rest of the sky on the other
+  vec3 lit = uKeyCol * max(dot(N, uKeyDir), 0.0) * mix(0.55, 0.75, uDay) + vec3(0.3, 0.33, 0.4) * uDay * (0.62 + 0.38 * N.y)
+    + night * (vec3(1.0, 0.55, 0.26) * (0.10 + 0.34 * max(hd, 0.0) + 0.16 * max(0.35 + 0.65 * hd, 0.0)) + vec3(0.07, 0.115, 0.27) * (0.55 + 0.45 * max(-hd, 0.0)) + vec3(1.0, 0.62, 0.32) * rim * smoothstep(-0.2, 0.7, hd) * 1.1 + vec3(0.16, 0.26, 0.55) * rim * 0.6);
+  gl_FragColor = vec4(col * lit * occ, 1.0);
 }`,
   }));
   mesh.frustumCulled = false; mesh.name = 'land'; return mesh;
