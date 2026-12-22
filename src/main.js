@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { makeLayout, createGarden, loadAssets, MAP, WATER_Y } from './garden.js';
 import { createDrawer, to01, from01 } from './settings.js';
@@ -16,7 +15,7 @@ import { createGamepad } from './gamepad.js';
 import { createTouchUI } from './touchui.js';
 import { load as loadGfx, save as saveGfx, PRESETS, pending as gfxPending } from './gfx.js';
 import { SPECIES as LEAF_SPECIES } from './senescence.js';
-import { heightAt, CENTRE, RIM, SPACE_GLSL, createBubble, createSpaceView, createLand, BROOK, nearBrook } from './field.js';
+import { heightAt, CENTRE, RIM, SPACE_GLSL, NEBULA, NEB_LIGHT, loadNebula, createBubble, createSpaceView, createLand, BROOK, nearBrook } from './field.js';
 import { createWalling } from './walling.js';
 import { createJunk } from './junk.js';
 import { createMeadow } from './meadow.js';
@@ -34,6 +33,8 @@ import { GLOWS } from './outfits.js';
 import { createNav } from './nav.js';
 import { createFilm } from './film.js';
 import { createSphere } from './sphere.js';
+import { createLightVolume, LV_GLSL } from './lightvol.js';
+import { FINISH_GLSL, softShadows } from './finish.js';
 
 // ------------------------------------------------------------------ setup
 const MAXV = 12;
@@ -81,9 +82,12 @@ const canvas = renderer.domElement;
 let assets;
 try { assets = await loadAssets(renderer, f => { $('enter').textContent = `loading… ${Math.round(f * 100)}%`; }); }
 catch (e) { $('err').style.display = 'flex'; $('err').textContent = 'The garden could not load its textures (' + e.message + '). Check the connection and reload.'; throw e; }
+const nebP = loadNebula(new URL('../assets/', import.meta.url).href);   // the nebula and its veils, as a panorama (field.js)
 const starCat = await fetch(new URL('../assets/sky/stars.json', import.meta.url)).then(r => r.ok ? r.json() : null).catch(() => null);   // Hipparcos stars to magnitude 6
+await nebP;
 $('enter').textContent = 'planting…'; await new Promise(r => setTimeout(r, 30));
 
+softShadows(319, 52);   // (the sun's shadow camera, below: 1 to 320 m deep, 52 m across)
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.07, 1000);   // near enough to see your own chest
 camera.rotation.order = 'YXZ';
@@ -102,13 +106,14 @@ const U = {
   uVoidCol: { value: Array.from({ length: MAXV }, () => new THREE.Vector3(1, .8, .6)) },
   uFogColor: { value: new THREE.Color(0.004, 0.006, 0.012) },
   uFogDensity: { value: 0.0125 },
-  uLightMap: { value: null },
+  uLV: { value: null },                                      // the exhibit's light, as a volume (lightvol.js)
   uPathMap: { value: null },
   uPx: { value: 500 },
   uAmb: { value: new THREE.Vector3(0.030, 0.040, 0.072) },   // sky/moon ambient
   uSun: { value: new THREE.Vector3() },                      // direct sun on an up-facing surface
   uLightGain: { value: 1 },
   uSunDir: { value: new THREE.Vector3(0, -1, 0) },
+  uKeyDir: { value: new THREE.Vector3(0, 1, 0) }, uKeyCol: { value: new THREE.Vector3() },   // whatever casts the shadows: the sun by day, the nebula by night
   uDay: { value: 0 }, uTwi: { value: 0 }, uStarGain: { value: 1 },
   uWind: { value: 0.35 }, uGust: { value: 0 }, uWindDir: { value: new THREE.Vector2(0.8, 0.6) },
   uExhibit: { value: 2.6 }, uSunCol: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() },
@@ -116,7 +121,8 @@ const U = {
   uGT: { value: 2.6 }, uPlayerF: { value: 1 }, uSeasonTint: { value: new THREE.Vector3(1, 1, 1) },
   uSnowCover: { value: 0 }, uRainWet: { value: 0 }, uOver: { value: 0 },
   uOut: { value: 0 },   // 0 inside the bubble, 1 in the space view
-  uHead: { value: new THREE.Vector3(-0.42, 0.52, -0.74).normalize() },   // where the bubble is travelling: the nebula lies that way   // weather: snow lying, wet from rain, overcast
+  uNebG: { value: 1 },   // how brightly the nebula shows (by day the air outshines most of it)
+  uHead: { value: new THREE.Vector3(-0.187, 0.438, -0.879).normalize() },   // where the bubble is travelling: the nebula lies that way   // weather: snow lying, wet from rain, overcast
 };
 
 const COMMON = /* glsl */`
@@ -127,7 +133,6 @@ uniform vec4 uVoidAux[MAXV];
 uniform vec3 uVoidCol[MAXV];
 uniform vec3 uFogColor;
 uniform float uFogDensity;
-uniform sampler2D uLightMap;
 uniform vec3 uAmb; uniform vec3 uSun; uniform float uLightGain;
 float drainAt(vec3 p){
   float L = 1.0;
@@ -155,32 +160,19 @@ vec3 gshift(vec3 c, vec3 p){
   float z = clamp(log2(dilAt(p) / uPlayerF), -2.0, 2.0);
   return c * (z < 0.0 ? mix(vec3(1.0), vec3(1.0, 0.5, 0.26), min(1.0, -z * 0.55)) : mix(vec3(1.0), vec3(0.62, 0.84, 1.3), min(1.0, z * 0.45)));
 }
-vec3 groundLight(vec2 xz){ return texture2D(uLightMap, vec2((xz.x - (${MAP.x0.toFixed(1)}))/${MAP.s.toFixed(1)}, 1.0 - (xz.y - (${MAP.z0.toFixed(1)}))/${MAP.s.toFixed(1)})).rgb; }
+${LV_GLSL}
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
 `;
 const MOON = 'vec3(0.030,0.040,0.072)';
 
-// ------------------------------------------------------------------ light-map canvas (pools of light on the ground)
-const LM = LITE ? 1024 : 2048;
-const lmCanvas = document.createElement('canvas'); lmCanvas.width = lmCanvas.height = LM;
-const lm = lmCanvas.getContext('2d'); lm.fillStyle = '#000'; lm.fillRect(0, 0, LM, LM);
-lm.globalCompositeOperation = 'lighter';
-const SPLATS = []; let splatTag = null;   // every pool drawn, so one can be taken out again (a lamp shot out): [x, z, r, c, a, tag]
-function splat(x, z, r, c, a, replay) {
-  if (!replay) SPLATS.push([x, z, r, c, a, splatTag]);
-  const px = (x - MAP.x0) / MAP.s * LM, pz = (z - MAP.z0) / MAP.s * LM, pr = Math.max(1.5, r / MAP.s * LM);
-  const m = Math.max(c[0], c[1], c[2], 1e-3);
-  const col = `${(c[0] / m * 255) | 0},${(c[1] / m * 255) | 0},${(c[2] / m * 255) | 0}`;
-  const g = lm.createRadialGradient(px, pz, 0, px, pz, pr);
-  g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(0.45, `rgba(${col},${a * 0.38})`); g.addColorStop(1, `rgba(${col},0)`);
-  lm.fillStyle = g; lm.fillRect(px - pr, pz - pr, pr * 2, pr * 2);
-}
-
 // ------------------------------------------------------------------ data collectors
 const LP = [], LC = [], LS = [], LSeed = [];
-function light(x, y, z, c, size = 0.3, b = 1.3) { LP.push(x, y, z); LC.push(c[0] * b, c[1] * b, c[2] * b); LS.push(size); LSeed.push(rng()); }
+// what each gives to the garden round it (lightvol.js). lpow: how strong the lights now being hung are, one by one: a lamp post is one light, an arch is sixty
+const VL = { P: [], C: [], W: [] }; let lpow = 1;
+const shine = (x, y, z, c, w) => { VL.P.push(x, y, z); VL.C.push(c[0], c[1], c[2]); VL.W.push(w); };
+function light(x, y, z, c, size = 0.3, b = 1.3) { LP.push(x, y, z); LC.push(c[0] * b, c[1] * b, c[2] * b); LS.push(size); LSeed.push(rng()); shine(x, y, z, c, lpow * b * (size / 0.25) ** 2 / 1.4); }
 const jit = (c, a = 0.1) => [c[0] * (1 - a + 2 * a * rng()), c[1] * (1 - a + 2 * a * rng()), c[2] * (1 - a + 2 * a * rng())];
 
 const P = {
@@ -193,12 +185,13 @@ const layout = makeLayout();
 const { loopCurve, distToPath, loopLen } = layout;
 const METAL = [];   // [a, b, radius] — drawn as dark metal tubes by the garden
 const metal = (a, b, r) => METAL.push([a, b, r]);
-const LANTERNS = [], LAMP_LIGHT = [];   // [x, z, colour] — the garden stands a lantern at each; (LAMP_LIGHT: each lamp post's light, its index among the lights)
+const LANTERNS = [], LAMP_LIGHT = [], LAMP_VOL = [];   // [x, z, colour] — the garden stands a lantern at each; (LAMP_LIGHT: each lamp post's light, its index among the lights)
 const BULBS = [];   // [x, y, z, colour] — small glass bulbs under the brightest point lights
 const bulb = (x, y, z, c, size = 0.26, b = 1.5) => { light(x, y, z, c, size, b); BULBS.push([x, y, z, c]); };
 
 // ------------------------------------------------------------------ tunnel of light arches over the entrance walk
 {
+  lpow = 0.16;
   const stops = [P.amber, P.rose, P.violet, P.cyan], T = layout.tunnel;
   for (let i = 0; i < T.n; i++) {
     const z = T.z0 - i * T.step, t = i / (T.n - 1) * (stops.length - 1), k = Math.min(Math.floor(t), stops.length - 2), f = t - k;
@@ -212,14 +205,14 @@ const bulb = (x, y, z, c, size = 0.26, b = 1.5) => { light(x, y, z, c, size, b);
       if (a) metal(prev, pt, 0.016); prev = pt;
     }
     metal([-W, 0, z], [-W, H0, z], 0.02); metal([W, 0, z], [W, H0, z], 0.02);
-    splat(-W, z, 2.6, c, 0.3); splat(W, z, 2.6, c, 0.3); splat(0, z, 3.4, c, 0.16);
   }
 }
 
 // ------------------------------------------------------------------ low path lanterns round the loop walk
 {
+  lpow = 0.5;
   const lantern = (x, z, c = P.warm) => {
-    LANTERNS.push([x, z, c]); light(x, 0.675, z, jit(c, .05), 0.42, 1.6); splat(x, z, 2.6, c, 0.34);
+    LANTERNS.push([x, z, c]); light(x, 0.675, z, jit(c, .05), 0.42, 1.6);
   };
   const n = Math.floor(loopLen / 7.5);
   for (let i = 0; i < n; i++) {
@@ -228,7 +221,7 @@ const bulb = (x, y, z, c, size = 0.26, b = 1.5) => { light(x, y, z, c, size, b);
     lantern(s.x - s.ox * 1.72, s.z - s.oz * 1.72, i % 5 === 0 ? P.gold : P.warm);   // on the lawn side of the walk
   }
   for (const s of [-1, 1]) for (let z = layout.canal.z0 + 0.2; z <= layout.canal.z1; z += 3.2) lantern(s * 3.3, z, P.ice);
-  layout.lamps.forEach(([x, z], i) => { splatTag = 'lamp' + i; LAMP_LIGHT.push(LS.length); light(x, 2.79, z, P.warm, 0.75, 2.0); splat(x, z, 6.5, P.warm, 0.5); splat(x, z, 2.2, P.gold, 0.35); splatTag = null; });   // heads of the cast-iron lamp posts
+  lpow = 1.15; layout.lamps.forEach(([x, z]) => { LAMP_LIGHT.push(LS.length); LAMP_VOL.push(VL.W.length); light(x, 2.79, z, P.warm, 0.75, 2.0); });   // heads of the cast-iron lamp posts
 }
 
 // ------------------------------------------------------------------ fields of light stalks
@@ -236,6 +229,7 @@ const meadows = [
   { ...layout.meadows[0], n: 950, pal: [P.amber, P.rose, P.violet, P.warm, P.magenta] },
   { ...layout.meadows[1], n: 520, pal: [P.cyan, P.ice, P.ice, P.violet, P.green] },
 ];
+lpow = 0.10;
 for (const m of meadows) {
   for (let i = 0; i < m.n; i++) {
     const a = rng() * Math.PI * 2, r = m.r * Math.sqrt(rng());
@@ -243,7 +237,7 @@ for (const m of meadows) {
     if (distToPath(x, z) < 1.9 || Math.hypot(x - m.x, z - m.z) < 0.7) continue;
     const h = rr(0.45, 1.2), c = jit(pick(m.pal), .08), lx = rr(-0.05, 0.05) * h, lz = rr(-0.05, 0.05) * h;
     if (nearBrook(x, z, 0.1)) continue;                                  // none standing in the brook (every random number has been drawn by now, so the rest are where they were)
-    metal([x, 0, z], [x + lx, h, z + lz], 0.0035); light(x + lx, h + 0.02, z + lz, c, 0.28, 1.35); splat(x, z, 1.1, c, 0.055);
+    metal([x, 0, z], [x + lx, h, z + lz], 0.0035); light(x + lx, h + 0.02, z + lz, c, 0.28, 1.35);
   }
 }
 
@@ -251,6 +245,7 @@ for (const m of meadows) {
 const trunks = [];
 const treeSpecs = [];
 function tree(x, z, kind, c1, c2, big = 1, sp = null) {
+  lpow = 0.034;   // (three hundred of them in a crown)
   const h = rr(2.5, 3.4) * big, s = rr(0.95, 1.35) * big * (kind === 'birch' ? 0.7 : 1);
   trunks.push({ x, z, h, s });
   const tall = kind === 'birch' ? 1.35 : kind === 'cone' ? 1.45 : 1, wide = kind === 'birch' ? 0.66 : kind === 'cone' ? 0.72 : 1;   // a birch and a spire are narrower and taller than a lime
@@ -284,7 +279,6 @@ function tree(x, z, kind, c1, c2, big = 1, sp = null) {
       }
     }
   }
-  splat(x, z, A * 2.1, c1, 0.22);
 }
 {
   const pals = [[P.warm, P.gold], [P.green, P.cyan], [P.cyan, P.ice], [P.violet, P.rose], [P.magenta, P.violet], [P.gold, P.amber]];
@@ -295,7 +289,7 @@ function tree(x, z, kind, c1, c2, big = 1, sp = null) {
 const globes = [];
 function addGlobe(x, z, r, c) {
   for (let i = 0; i < 40 && nearBrook(x, z, r + 0.15); i++) z += z > 37.3 ? 0.15 : -0.15;   // a globe that would sit in the brook is rolled up the nearer bank
-  globes.push({ x, y: r * 0.92, z, r, c }); splat(x, z, r * 3.0, c, 0.3); }
+  globes.push({ x, y: r * 0.92, z, r, c }); shine(x, r * 0.92, z, c, r * r * 7); }
 function globeOk(x, z, r) { for (const g of globes) if (Math.hypot(x - g.x, z - g.z) < r + g.r + 0.3) return false; return true; }
 {
   const pal = [P.cyan, P.violet, P.magenta, P.ice, P.rose];
@@ -309,6 +303,7 @@ function globeOk(x, z, r) { for (const g of globes) if (Math.hypot(x - g.x, z - 
   for (const [x, z, c] of [[24.2, 44, P.rose], [-24.3, -2, P.gold], [24.3, 10, P.cyan], [-24.2, 28, P.violet], [12, -28.4, P.green], [-12, -28.4, P.amber], [24, -24, P.magenta]]) clusterAt(x, z, c);
 }
 // fairy lights draped along the yew ring round the great fountain
+lpow = 0.14;
 {
   const R = layout.ring.r, N = 46;
   for (let i = 0; i < N; i++) {
@@ -318,13 +313,11 @@ function globeOk(x, z, r) { for (const g of globes) if (Math.hypot(x - g.x, z - 
       const aa = a + (k / 6 - 0.5) * (Math.PI * 2 / N), droop = 0.1 * Math.sin((k + 0.5) / 6 * Math.PI), rad = R + side * 0.5;
       light(Math.cos(aa) * rad, 1.56 - droop, Math.sin(aa) * rad, jit(rng() < 0.85 ? P.gold : P.warm, .05), 0.2, 1.3);
     }
-    splat(Math.cos(a) * R, Math.sin(a) * R, 2.0, P.gold, 0.12);
   }
 }
 
 // ------------------------------------------------------------------ textures
-const lightTex = new THREE.CanvasTexture(lmCanvas); lightTex.colorSpace = THREE.NoColorSpace;
-U.uLightMap.value = lightTex;
+const lightVol = createLightVolume(VL); U.uLV.value = lightVol.tex;
 
 // ------------------------------------------------------------------ materials
 const WORLD_VS = /* glsl */`
@@ -487,7 +480,7 @@ let lightPts = null;
 // sky, stars, moon
 const starPR = { value: PR };
 const CLOUD_GLSL = `
-    float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<5;i++){ s += a*vn(p); p = p*2.03 + vec2(17.0, 5.0); a *= 0.5; } return s; }
+    float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<5;i++){ s += a*vn(p); p = mat2(1.62, 1.23, -1.23, 1.62)*p + vec2(17.0, 5.0); a *= 0.5; } return s; }
     uniform float uCloud; uniform float uOver;
     float cloudAt(vec3 d, float t){ if(d.y < 0.012) return 0.0; vec2 p = d.xz/(d.y + 0.14)*1.05 + t*vec2(0.0045, 0.0017);
       float broken = smoothstep(0.72 - 0.5*uCloud, 0.99 - 0.5*uCloud, fbm(p*1.25)*0.78 + fbm(p*3.3 + 9.0)*0.22);
@@ -495,7 +488,7 @@ const CLOUD_GLSL = `
 let moon, moonHalo, envSkyMat, starsObj = null, starsGeo = null, spaceView = null, skyObj = null;
 {
   const skyMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uSunDir: U.uSunDir, uDay: U.uDay, uTwi: U.uTwi, uNoSun: { value: 0 }, uPlayerF: U.uPlayerF, uTime: U.uTime, uCloud: U.uCloud, uOver: U.uOver, uMoonDir: U.uMoonDir, uGalN: U.uGalN, uGalC: U.uGalC, uLimit: U.uLimit, uHead: U.uHead, uOut: U.uOut },
+    side: THREE.BackSide, depthWrite: false, uniforms: { uSunDir: U.uSunDir, uDay: U.uDay, uTwi: U.uTwi, uNoSun: { value: 0 }, uPlayerF: U.uPlayerF, uTime: U.uTime, uCloud: U.uCloud, uOver: U.uOver, uMoonDir: U.uMoonDir, uGalN: U.uGalN, uGalC: U.uGalC, uLimit: U.uLimit, uHead: U.uHead, uOut: U.uOut, tNeb: NEBULA, uNebG: U.uNebG },
     vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
     fragmentShader: `
     varying vec3 vD;
@@ -503,34 +496,35 @@ let moon, moonHalo, envSkyMat, starsObj = null, starsGeo = null, spaceView = nul
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
     float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
       return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
-    float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<5;i++){ s += a*vn(p); p = p*2.03 + vec2(17.0, 5.0); a *= 0.5; } return s; }
+    float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<5;i++){ s += a*vn(p); p = mat2(1.62, 1.23, -1.23, 1.62)*p + vec2(17.0, 5.0); a *= 0.5; } return s; }
     uniform float uCloud; uniform float uOver;
     float cloudAt(vec3 d, float t){ if(d.y < 0.012) return 0.0; vec2 p = d.xz/(d.y + 0.14)*1.05 + t*vec2(0.0045, 0.0017);
       float broken = smoothstep(0.72 - 0.5*uCloud, 0.99 - 0.5*uCloud, fbm(p*1.25)*0.78 + fbm(p*3.3 + 9.0)*0.22);
       return max(broken, uOver * (0.86 + 0.14*fbm(p*0.6))) * smoothstep(0.012, 0.14, d.y); }   // uOver: a solid deck, for rain, snow and fog
     ${SPACE_GLSL}
+    uniform float uNebG;
     void main(){
-      vec3 d = normalize(vD);
-      vec3 c = mix(vec3(0.014,0.018,0.032), vec3(0.0015,0.002,0.006), smoothstep(-0.02, 0.55, d.y));
-      c += spaceAt(d, uTime);                                   // beyond the bubble: the nebula we are making for, and dust going by
-      float band = exp(-pow(dot(d, uGalN), 2.0)*22.0) * (0.55 + 0.9*pow(max(dot(d, uGalC), 0.0), 3.0)) * smoothstep(3.0, 6.0, uLimit);   // the Milky Way, along the true galactic plane, brightest toward Sagittarius
-      float n = vn(d.xy*9.0)*0.6 + vn(d.zy*23.0)*0.4;
-      c += vec3(0.018,0.02,0.03) * band * n;   // all the way round: over the land's edge you look down into it
-      // the bubble holds only a little air: by day it glows blue near the rim and thins to deep indigo overhead, where space still shows
-      vec3 dayc = mix(vec3(0.30,0.43,0.68), vec3(0.012,0.035,0.14), smoothstep(0.0, 0.42, d.y));
-      dayc *= smoothstep(-0.16, 0.0, d.y);                     // below the rim there is no air: you look straight out into space
-      float inAir = 1.0 - uOut;                                 // out in space there is no air: no blue, no dusk glow, no cloud
-      c = c * mix(1.0, 2.3, uDay * smoothstep(0.08, 0.5, d.y) * inAir) * (1.0 + 0.8 * uOut) + dayc * uDay * inAir;
+      vec3 d = normalize(vD); float inAir = 1.0 - uOut;         // out in space there is no air: no blue, no dusk glow, no cloud
+      // beyond the bubble: the nebula we are making for, its veils, and the Milky Way along the true galactic plane, brightest toward Sagittarius
+      vec3 sp = spaceAt(d, uTime), c = vec3(0.0011, 0.0015, 0.0040) + sp * uNebG;
+      float gb = dot(d, uGalN), band = exp(-gb*gb*22.0) * (0.55 + 0.9*pow(max(dot(d, uGalC), 0.0), 3.0)) * smoothstep(3.0, 6.0, uLimit);
+      if (band > 0.01) { float n = fbm(d.xy*7.0 + d.z*3.0)*0.6 + fbm(d.zy*17.0)*0.4, rift = smoothstep(0.42, 0.66, fbm(d.xz*5.0 + d.y*4.0 + 31.0)) * exp(-gb*gb*160.0);
+        c += mix(vec3(0.020,0.023,0.036), vec3(0.036,0.029,0.024), max(dot(d, uGalC), 0.0)) * band * n * n * 2.2 * (1.0 - 0.75*rift); }
+      // the bubble holds only a little air: by night a thin glow along the rim; by day blue, pale at the rim and thinning to indigo overhead, where space still shows
+      float rim = smoothstep(-0.16, -0.01, d.y), h = max(d.y, 0.0);                                       // below the rim there is no air: you look straight out into space
+      c += vec3(0.010,0.013,0.026) * (1.0 - smoothstep(0.0, 0.42, d.y)) * rim * inAir;
+      vec3 dayc = mix(vec3(0.47,0.60,0.78), vec3(0.135,0.265,0.54), smoothstep(0.0, 0.24, h)); dayc = mix(dayc, vec3(0.022,0.062,0.215), smoothstep(0.10, 0.85, h));
+      c += dayc * rim * uDay * inAir;
       float sd = max(dot(d, uSunDir), 0.0), low = 1.0 - smoothstep(-0.05, 0.45, d.y);
       c += (vec3(1.0,0.42,0.16)*pow(sd, 4.0) + vec3(0.32,0.16,0.30)*0.5) * low * uTwi * inAir;
       float up = smoothstep(-0.03, 0.02, uSunDir.y);
       c += vec3(1.0,0.9,0.75) * (pow(sd, 1400.0)*40.0*(1.0 - uNoSun) + (pow(sd, 14.0)*0.35 + pow(sd, 3.0)*0.08)*uDay*mix(1.0, 0.25, uOut)) * up;
-      { // broken cloud: lit and self-shadowed from the sun (or faintly by the moon), warm underneath at dusk
-        float cl = cloudAt(d, uTime) * inAir;
-        if (cl > 0.0) { vec3 Ld = uSunDir.y > -0.05 ? uSunDir : uMoonDir;
-          float sh = cloudAt(normalize(d + Ld*0.07), uTime), lit = 1.0 - 0.6*sh;
+      { // broken cloud: lit and self-shadowed from the sun; by night only wisps, gold where the nebula shines through them
+        float cl = cloudAt(d, uTime) * inAir * mix(0.30, 1.0, max(uDay, uOver));
+        if (cl > 0.0) { vec3 Ld = uSunDir.y > -0.05 ? uSunDir : uHead;
+          float sh = cloudAt(normalize(d + Ld*0.07), uTime), lit = 1.0 - 0.6*sh, toNeb = max(dot(d, uHead), 0.0);
           vec3 cd = mix(vec3(0.5, 0.55, 0.63), vec3(1.0, 0.98, 0.95), lit) * (0.75 + 0.5*pow(sd, 3.0));
-          vec3 cn = vec3(0.011, 0.014, 0.024) * (0.5 + 0.9*lit);
+          vec3 cn = vec3(0.011, 0.014, 0.024) * (0.5 + 0.9*lit) + vec3(0.30, 0.18, 0.075) * lit * (0.04 + 0.9*pow(toNeb, 6.0)) * uNebG;
           vec3 cc = mix(cn, cd, uDay) + vec3(1.0, 0.45, 0.2) * lit * uTwi * (0.35 + 0.9*pow(sd, 2.0));
           cc *= mix(1.0, 0.5, uOver);   // a rain deck is grey, not white
           c = mix(c, cc, cl * mix(0.9, 0.985, uOver)); } }
@@ -543,7 +537,7 @@ let moon, moonHalo, envSkyMat, starsObj = null, starsGeo = null, spaceView = nul
   scene.add(createBubble(U));   // the skin of the bubble the field travels in (field.js)
   spaceView = createSpaceView(U); scene.add(spaceView.group);
   scene.add(createLand(U));     // the torn-off ground the field is the top of
-  envSkyMat = skyMat.clone(); envSkyMat.uniforms = { uSunDir: U.uSunDir, uDay: U.uDay, uTwi: U.uTwi, uNoSun: { value: 1 }, uPlayerF: { value: 1 }, uTime: U.uTime, uCloud: U.uCloud, uOver: U.uOver, uMoonDir: U.uMoonDir, uGalN: U.uGalN, uGalC: U.uGalC, uLimit: U.uLimit, uHead: U.uHead, uOut: U.uOut };
+  envSkyMat = skyMat.clone(); envSkyMat.uniforms = { uSunDir: U.uSunDir, uDay: U.uDay, uTwi: U.uTwi, uNoSun: { value: 1 }, uPlayerF: { value: 1 }, uTime: U.uTime, uCloud: U.uCloud, uOver: U.uOver, uMoonDir: U.uMoonDir, uGalN: U.uGalN, uGalC: U.uGalC, uLimit: U.uLimit, uHead: U.uHead, uOut: U.uOut, tNeb: NEBULA, uNebG: { value: 1 } };
 
   // the real night sky: 5,000 catalogue stars to magnitude 6, plus the five naked-eye planets (the last five entries),
   // laid out on the celestial sphere and turned each frame to the time and place (see updateSky)
@@ -662,9 +656,10 @@ const planter = createPlanter({ scene, camera, garden, heightAt, hint: (m, ms) =
 const sunLight = new THREE.DirectionalLight(0xffffff, 3);
 sunLight.castShadow = true; sunLight.shadow.mapSize.set(G.shadow, G.shadow);
 Object.assign(sunLight.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 320 });
-sunLight.shadow.bias = -0.0004; sunLight.shadow.normalBias = 0.024;
+sunLight.shadow.bias = -0.0002; sunLight.shadow.normalBias = 0.024; sunLight.shadow.radius = 0.012;
 scene.add(sunLight, sunLight.target);
 const hemi = new THREE.HemisphereLight(0x5a6a90, 0x1a1612, 0.15); scene.add(hemi);
+const moonLight = new THREE.DirectionalLight(0x8ca8ff, 0); scene.add(moonLight, moonLight.target);   // the moon's own light, cold and without shadows: the nebula is much the brighter
 const MOON_DIR = new THREE.Vector3(-0.25, 0.38, -1).normalize();   // replaced each frame by the real moon (updateSky)
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), envSkyMat));
@@ -795,7 +790,7 @@ const aoBlurMat = new THREE.ShaderMaterial({
 });
 const aoQuad = new FullScreenQuad(aoMat), aoBlurQuad = new FullScreenQuad(aoBlurMat);
 function renderAO() {
-  lensMat.uniforms.uAO.value = G.ao ? 0.85 : 0;
+  lensMat.uniforms.uAO.value = G.ao ? 0.62 : 0;
   if (!G.ao) return;
   const th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
   aoMat.uniforms.uProj.value.set(th * camera.aspect, th); aoMat.uniforms.uTexel.value.set(1 / aoRT.width, 1 / aoRT.height); aoBlurMat.uniforms.uTexel.value.copy(aoMat.uniforms.uTexel.value);
@@ -828,7 +823,7 @@ function renderEnv(needed) {
 }
 const lensMat = new THREE.ShaderMaterial({
   uniforms: {
-    tScene: { value: rt.texture }, tDepth: { value: rt.depthTexture }, tAO: { value: aoRT2.texture }, uAO: { value: G.ao ? 0.85 : 0 },
+    tScene: { value: rt.texture }, tDepth: { value: rt.depthTexture }, tAO: { value: aoRT2.texture }, uAO: { value: G.ao ? 0.62 : 0 },
     tDefl: { value: deflectionLUT() }, tEnv: { value: cubeRT.texture }, uEnvOn: { value: 0 }, uProj: { value: new THREE.Vector2(1, 1) }, uCamRot: { value: new THREE.Matrix3() },
     uGiant: { value: -1 }, uGiantW: { value: 0 }, uBend: { value: 1 }, uDiskN: { value: new THREE.Vector3(0, 1, 0) }, uDiskCol: { value: new THREE.Vector3(1, 0.7, 0.4) }, uTime: U.uTime,
     uLens: { value: Array.from({ length: MAXV }, () => new THREE.Vector4()) },
@@ -977,24 +972,21 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight 
 composer.addPass(bloom);
 // after bloom, black the shadows again so glare from a bright sky can't wash them grey
 const holeMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: rt.depthTexture }, uLens: lensMat.uniforms.uLens, uLensB: lensMat.uniforms.uLensB, uAspect: lensMat.uniforms.uAspect, uNear: lensMat.uniforms.uNear, uFar: lensMat.uniforms.uFar, uSkip: { value: -1 } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: rt.depthTexture }, uLens: lensMat.uniforms.uLens, uLensB: lensMat.uniforms.uLensB, uAspect: lensMat.uniforms.uAspect, uNear: lensMat.uniforms.uNear, uFar: lensMat.uniforms.uFar, uSkip: { value: -1 }, uExpose: { value: 1 }, uLook: { value: new THREE.Vector3(1.2, 1.25, 1) } },
   depthTest: false, depthWrite: false,
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec4 uLens[${MAXV}]; uniform vec4 uLensB[${MAXV}]; uniform float uAspect, uNear, uFar; uniform int uSkip; varying vec2 vUv;
+  fragmentShader: FINISH_GLSL + `uniform float uExpose; uniform vec3 uLook; uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec4 uLens[${MAXV}]; uniform vec4 uLensB[${MAXV}]; uniform float uAspect, uNear, uFar; uniform int uSkip; varying vec2 vUv;
     void main(){
       float dz = texture2D(tDepth, vUv).x, pz = -(uNear*uFar)/((uFar - uNear)*dz - uFar), shade = 1.0;
       for(int i=0;i<${MAXV};i++){ vec4 L = uLens[i]; if(L.z <= 0.0 || i == uSkip) continue; float wR = uLensB[i].x;
         float behind = smoothstep(L.w - wR*1.2, L.w + wR*0.4, pz); vec2 d = vUv - L.xy; d.x *= uAspect;
         shade *= 1.0 - (1.0 - smoothstep(L.z*0.8, L.z*0.99, length(d))) * behind; }
       vec3 c = texture2D(tDiffuse, vUv).rgb * shade;
-      // grade: a touch more colour, cool shadows and warm highlights
-      float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(mix(vec3(l), c, 1.1), 0.0);
-      c *= mix(vec3(0.95, 1.0, 1.06), vec3(1.04, 1.0, 0.95), smoothstep(0.015, 0.7, l));
-      gl_FragColor = vec4(c, 1.0);
+      c = finish(c, uExpose, uLook);
+      gl_FragColor = vec4(c + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0, 1.0);   // dithered: no bands in a dark sky
     }`,
 });
-composer.addPass(new ShaderPass(holeMat));
-composer.addPass(new OutputPass());
+const finishPass = new ShaderPass(holeMat); composer.addPass(finishPass);
 
 function onResize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -1599,6 +1591,7 @@ function weatherSummary() {
   return `the live weather can’t be reached from this page${wxErr ? ' (' + wxErr + ')' : ''}; using the sliders below.\nPages on claude.ai may not call outside services; the GitHub Pages copy can.`;
 }
 const _a = new THREE.Vector3(), _sunCol = new THREE.Color(), FOG_NIGHT = new THREE.Color(0.004, 0.006, 0.012), FOG_DAY = new THREE.Color(0.40, 0.48, 0.60), FOG_TWI = new THREE.Color(0.30, 0.17, 0.14), _fogGrey = new THREE.Color();
+const _dayAmb = new THREE.Vector3(0.42, 0.50, 0.64), NEB_COL = new THREE.Color(1.0, 0.63, 0.34), NEB_I = 1.25;   // the nebula's light: gold, and strong enough to cast shadows
 const lightDir = new THREE.Vector3(0, 1, 0), _up = new THREE.Vector3(0, 1, 0), _moonAmb = new THREE.Vector3(0.026, 0.034, 0.06);   // skyglow on a moonless night, plus moonlight at full moon
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function applyTimeOfDay() {
@@ -1606,7 +1599,7 @@ function applyTimeOfDay() {
   const day = sstep(-0.10, 0.22, sy), twi = Math.exp(-(((sy + 0.02) / 0.11) ** 2));
   U.uSunDir.value.copy(sd); U.uDay.value = day; U.uTwi.value = twi;
   // ambient: moonlight → skylight, with warm twilight
-  _a.set(0.012, 0.016, 0.03).addScaledVector(_moonAmb, Math.pow(SKY.moonLit, 1.3) * sstep(-0.05, 0.3, SKY.moon.y)).multiplyScalar(S.moon).lerp(new THREE.Vector3(0.42, 0.50, 0.64), day).add(new THREE.Vector3(0.10, 0.05, 0.035).multiplyScalar(twi));
+  _a.set(0.016, 0.022, 0.044).addScaledVector(_moonAmb, 0.7 * Math.pow(SKY.moonLit, 1.3) * sstep(-0.05, 0.3, SKY.moon.y)).multiplyScalar(S.moon).lerp(_dayAmb, day).add(new THREE.Vector3(0.10, 0.05, 0.035).multiplyScalar(twi));
   _a.multiplyScalar(1 - 0.42 * WX.over * day);         // and a dull day is darker all round
   U.uAmb.value.copy(_a);
   _sunCol.setRGB(1.0, 0.55, 0.30).lerp(new THREE.Color(1.0, 0.95, 0.88), sstep(0.0, 0.35, sy));
@@ -1614,8 +1607,13 @@ function applyTimeOfDay() {
   const sunPhys = 3.6 * sstep(-0.02, 0.25, sy) * dim;
   U.uSun.value.set(_sunCol.r, _sunCol.g, _sunCol.b).multiplyScalar(sunPhys * Math.max(sy, 0) / Math.PI * 1.3);
   U.uSunCol.value.set(_sunCol.r, _sunCol.g, _sunCol.b).multiplyScalar(sunPhys);
-  if (sy > -0.03) { sunLight.color.copy(_sunCol); sunLight.intensity = sunPhys; lightDir.copy(sd); }
-  else { const mup = sstep(-0.02, 0.15, SKY.moon.y); sunLight.color.setRGB(0.55, 0.66, 1.0); sunLight.intensity = 0.42 * (1 - day) * Math.pow(SKY.moonLit, 1.3) * mup * S.moon * dim; lightDir.copy(mup > 0.01 ? SKY.moon : _up); }
+  // one light casts the shadows: the sun while it is up, and otherwise the nebula, broad and golden, low in the north (so walking up the garden you walk into it)
+  if (sy > -0.03) { sunLight.color.copy(_sunCol); sunLight.intensity = sunPhys; lightDir.copy(sd); sunLight.shadow.radius = 0.012; }
+  else { sunLight.color.copy(NEB_COL); sunLight.intensity = NEB_I * (1 - day) * sstep(-0.03, -0.1, sy) * dim * S.moon; lightDir.copy(NEB_LIGHT); sunLight.shadow.radius = 0.05; }
+  { const nk = sunLight.intensity; U.uKeyDir.value.copy(lightDir); U.uKeyCol.value.set(sunLight.color.r, sunLight.color.g, sunLight.color.b).multiplyScalar(nk);
+    if (sy <= -0.03) U.uSun.value.copy(U.uKeyCol.value).multiplyScalar(Math.max(lightDir.y, 0) / Math.PI * 1.3); }
+  U.uNebG.value = (1 - 0.68 * day) * (1 - 0.9 * WX.over); envSkyMat.uniforms.uNebG.value = U.uNebG.value * (1 - 0.55 * (1 - day));   // (the light it casts directly is not counted again in the light from all round)
+  { const mup = sstep(-0.02, 0.15, SKY.moon.y); moonLight.intensity = 0.5 * (1 - day) * Math.pow(SKY.moonLit, 1.3) * mup * S.moon * dim; }
   hemi.intensity = 0.05 + 0.3 * (1 - day);
   U.uFogColor.value.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(FOG_TWI, twi * 0.5 * (1 - day * 0.6));
   U.uFogColor.value.lerp(_fogGrey.setRGB(0.34, 0.36, 0.39).multiplyScalar(0.03 + 0.97 * day), WX.over * 0.85);
@@ -1625,7 +1623,8 @@ function applyTimeOfDay() {
   moon.visible = SKY.moon.y > -0.02 && WX.over < 0.7; moonHalo.visible = moon.visible && day < 0.6;
   scene.fog.color.copy(U.uFogColor.value);
   refreshEnv(`${Math.round(sy * 80)}|${Math.round(day * 20)}|${Math.round(twi * 10)}|${Math.round(WX.over * 4)}`, clock.elapsedTime);
-  renderer.toneMappingExposure = (1.05 + 0.12 * day) * S.exposure;
+  renderer.toneMappingExposure = (1.05 + 0.12 * day) * S.exposure;   // (for what still draws straight to the screen: the film's own shots)
+  holeMat.uniforms.uExpose.value = (1.55 - 0.1 * day) * S.exposure; holeMat.uniforms.uLook.value.set(1.3 - 0.06 * day, 1.32, 1 - 0.5 * day);
   U.uFogDensity.value = (0.0125 - 0.0072 * day) * S.fog * (1 + 3.2 * WX.fog + 0.7 * WX.rain + 1.2 * WX.snow); scene.fog.density = U.uFogDensity.value;
   bloom.threshold = 0.62 + 0.5 * day; bloom.strength = (0.75 - 0.3 * day) * S.bloom;
 }
@@ -1918,10 +1917,8 @@ addEventListener('keydown', e => { if (e.code !== 'KeyI' || !started || e.metaKe
 function breakLamp(i) {
   if (garden.breakLamp) garden.breakLamp(i);
   const k = LAMP_LIGHT[i]; if (lightPts && k != null) { const c = lightPts.geometry.attributes.aColor; c.setXYZ(k, 0, 0, 0); c.needsUpdate = true; }
-  const tag = 'lamp' + i; for (const sp of SPLATS) if (sp[5] === tag) sp[5] = 'out';
-  lm.globalCompositeOperation = 'source-over'; lm.fillStyle = '#000'; lm.fillRect(0, 0, LM, LM); lm.globalCompositeOperation = 'lighter';
-  for (const sp of SPLATS) if (sp[5] !== 'out') splat(sp[0], sp[1], sp[2], sp[3], sp[4], true);
-  lightTex.needsUpdate = true; return true;
+if (LAMP_VOL[i] != null) lightVol.remove(LAMP_VOL[i]);
+  return true;
 }
 if (!QS.has('noworlds')) { worlds = createWorlds({ world: gardenWorld, multi, hint: (t, ms) => setHint(t, ms), started: () => started }); worlds.init(); }
 if (hands) { const box = document.createElement('div'); box.className = 'hands'; box.append(hands.panel());
@@ -2076,7 +2073,8 @@ function update(dt, t) {
   if (streamPts) streamPts.visible = S.streams; lensMat.uniforms.uBend.value = S.lensing ? 1 : 0;
   { const S = 52 / sunLight.shadow.mapSize.x;
     sunLight.target.position.set(Math.round(player.x / S) * S, 0, Math.round(player.z / S) * S);
-    sunLight.position.copy(sunLight.target.position).addScaledVector(lightDir, 160); sunLight.target.updateMatrixWorld(); }
+    sunLight.position.copy(sunLight.target.position).addScaledVector(lightDir, 160); sunLight.target.updateMatrixWorld();
+    moonLight.target.position.copy(sunLight.target.position); moonLight.position.copy(sunLight.target.position).addScaledVector(SKY.moon, 100); moonLight.target.updateMatrixWorld(); }
   U.uPx.value = (innerHeight * PR) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   // time: your watch runs at real time; the garden's calendar runs faster for you the deeper you stand in a well,
   // and every plant integrates its own proper time from the calendar at its own depth

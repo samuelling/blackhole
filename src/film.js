@@ -19,7 +19,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SPACE_GLSL, CENTRE, BUBBLE, heightAt } from './field.js';
+import { SPACE_GLSL, NEBULA, CENTRE, BUBBLE, heightAt } from './field.js';
 import { bvToRGB } from './astro.js';
 import { createVoiceFx, playThrough } from './voicefx.js';
 
@@ -76,7 +76,7 @@ export function createFilm(o) {
   const sunL = new THREE.DirectionalLight(0xfff0dc, 3.2), hemi = new THREE.HemisphereLight(0x8fa3c8, 0x2a1c12, 0.35); scene.add(sunL, hemi);
 
   // ---------------------------------------------------------------- deep space: the nebula the game flies toward, the Milky Way, the catalogue's stars, the sun
-  const skyU = { uTime: T, uHead, uNeb: { value: 0 }, uMilky: { value: 1 } };
+  const skyU = { uTime: T, uHead, tNeb: NEBULA, uNeb: { value: 0 }, uMilky: { value: 1 } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: skyU,
     vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform float uTime, uNeb, uMilky; varying vec3 vD;${N2}${SPACE_GLSL}

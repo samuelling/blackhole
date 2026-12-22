@@ -91,26 +91,28 @@ export const FIELD_TREES = (() => {
 })();
 
 // ---------------------------------------------------------------- space, seen through the bubble
-// Added to the sky shader. A nebula lies dead ahead (uHead); faint dust streams back past the bubble from that point.
+// Added to the sky shader: what lies outside. The nebula dead ahead (uHead), and thin veils round the rest of the sky, are a volume rendered
+// once (tools/sky/nebula.c) and kept as a panorama. It was rendered with the nebula at NEB_HEAD; it is turned here to wherever uHead points.
+// 8 bits a channel on a log curve (tools/sky/build_sky.py): the dark veils keep their steps and the core its brightness.
+const NEB_HEAD = new THREE.Vector3(-0.187, 0.438, -0.879).normalize();
+export const NEBULA = { value: (() => { const t = new THREE.DataTexture(new Uint8Array([6, 6, 9, 255]), 1, 1); t.needsUpdate = true; return t; })() };   // (a dark sky until it has loaded)
+/** Fetch the panorama. The sky is plain dark if it cannot be had. */
+export function loadNebula(base) {
+  return new Promise(res => new THREE.TextureLoader().load(base + 'sky/nebula.webp', t => { t.colorSpace = THREE.NoColorSpace; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+    t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; NEBULA.value = t; res(true); }, undefined, () => res(false)));
+}
+export const NEB_LIGHT = new THREE.Vector3(-0.187, 0.438, -0.879).normalize();   // the middle of its light: where its shadows are cast from
+const v3s = v => `vec3(${v.x.toFixed(5)}, ${v.y.toFixed(5)}, ${v.z.toFixed(5)})`;
+const NAX = new THREE.Vector3().crossVectors(NEB_HEAD, new THREE.Vector3(0, 1, 0)).normalize(), NAY = new THREE.Vector3().crossVectors(NAX, NEB_HEAD);
 export const SPACE_GLSL = /* glsl */`
-uniform vec3 uHead;
+uniform vec3 uHead; uniform sampler2D tNeb;
 float sfbm(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * (vn(p.xy + p.z * 1.7) * 0.5 + vn(p.yz * 1.13 + p.x * 2.3 + 7.0) * 0.5); p = p * 2.07 + vec3(11.0, 5.0, 3.0); a *= 0.5; } return s; }
 vec3 spaceAt(vec3 d, float t){
-  float ah = dot(d, uHead), core = smoothstep(0.35, 0.995, ah);
-  float n1 = sfbm(d * 2.2 + vec3(0.0, 0.0, t * 0.002)), n2 = sfbm(d * 5.5 + 13.0), fil = pow(1.0 - abs(2.0 * n2 - 1.0), 3.0);
-  // the nebula ahead: a golden heart in dusty amber, rose and violet at its edges
-  vec3 neb = mix(vec3(0.20, 0.05, 0.12), vec3(1.0, 0.55, 0.16), smoothstep(0.3, 0.8, n1 * (0.55 + core))) * (0.05 + 0.95 * core * core) * smoothstep(0.25, 0.75, n1 + 0.5 * core);
-  neb += vec3(1.0, 0.86, 0.6) * pow(max(ah, 0.0), 60.0) * 0.9 + vec3(1.0, 0.7, 0.3) * fil * core * 0.5;
-  // elsewhere: thin teal and violet wisps
-  float w2 = smoothstep(0.52, 0.85, sfbm(d.zxy * 1.7 + 4.0)) * (1.0 - core);
-  vec3 wisp = mix(vec3(0.04, 0.10, 0.16), vec3(0.11, 0.05, 0.17), n2) * w2;
-  // dust streaming back from the point we are heading for
   vec3 ax = normalize(cross(uHead, vec3(0.0, 1.0, 0.0))), ay = cross(ax, uHead);
-  float th = acos(clamp(ah, -1.0, 1.0)), ph = atan(dot(d, ay), dot(d, ax) + 1e-7);
-  vec2 q = vec2(ph * 28.0 / 6.2832, log(max(tan(min(th * 0.5, 1.5)), 1e-3)) * 5.0 - t * 0.11), c = floor(q), f = fract(q);
-  float rnd = hash(c), on = step(0.93, rnd), sx = hash(c + 3.1);
-  float streak = on * smoothstep(0.06, 0.0, abs(f.x - 0.2 - 0.6 * sx)) * smoothstep(0.0, 0.25, f.y) * smoothstep(0.85, 0.3, f.y) * smoothstep(0.05, 0.5, th) * smoothstep(3.1, 2.4, th);
-  return neb * 0.34 + wisp * 0.1 + vec3(0.8, 0.85, 1.0) * streak * 0.05;
+  vec3 q = ${v3s(NEB_HEAD)} * dot(d, uHead) + ${v3s(NAX)} * dot(d, ax) + ${v3s(NAY)} * dot(d, ay);
+  vec2 uv = vec2(atan(q.x, -q.z) / 6.2831853 + 0.5, 1.0 - acos(clamp(q.y, -1.0, 1.0)) / 3.1415927);
+  vec3 e = texture2D(tNeb, uv).rgb + (hash(d.xy * 911.0 + d.z * 517.0) - 0.5) / 255.0;                       // (a little dither hides the last of the steps)
+  return (exp2(max(e, 0.0) * ${Math.log2(1 + 64 * 2.6).toFixed(5)}) - 1.0) / 64.0;
 }`;
 
 /** The bubble's skin: seen from inside, a soap film that shows mostly where you look along it. */
@@ -184,28 +186,33 @@ void main(){
   }));
   shell.position.copy(C); shell.renderOrder = 5; shell.frustumCulled = false; group.add(shell);
 
-  // dust: streaks coming out of the point the bubble is heading for and going by. None pass through it, and it leaves a clear wake.
-  const NS = 3200, pos = new Float32Array(NS * 2 * 3), seed = new Float32Array(NS * 2 * 4), end = new Float32Array(NS * 2);
+  // dust: motes coming out of the point the bubble is heading for and going by, each a soft grain drawn out a little along its way. None pass
+  // through it, and it leaves a clear wake. Quads turned to face the eye along their own path, so they have width and soft ends.
+  const NS = 1500, pos = new Float32Array(NS * 4 * 3), seed = new Float32Array(NS * 4 * 4), end = new Float32Array(NS * 4 * 2), di = [];
   let a = 77123; const rnd = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  for (let i = 0; i < NS; i++) { const sx = rnd(), sy = rnd(), sz = rnd(), sw = rnd(); for (let k = 0; k < 2; k++) { seed.set([sx, sy, sz, sw], (i * 2 + k) * 4); end[i * 2 + k] = k; } }
-  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4)); sg.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
-  const streaks = new THREE.LineSegments(sg, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  for (let i = 0; i < NS; i++) { const s = [rnd(), rnd(), rnd(), rnd()], o = i * 4; for (let k = 0; k < 4; k++) { seed.set(s, (o + k) * 4); end.set([k & 1 ? 1 : -1, k & 2 ? 1 : 0], (o + k) * 2); } di.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4)); sg.setAttribute('aEnd', new THREE.BufferAttribute(end, 2)); sg.setIndex(di);
+  const streaks = new THREE.Mesh(sg, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide,
     uniforms: { uTime: U.uTime, uHead: U.uHead, uOut: U.uOut, uC: { value: C }, uR: { value: R } },
-    vertexShader: /* glsl */`attribute vec4 aSeed; attribute float aEnd; uniform float uTime; uniform vec3 uHead; uniform vec3 uC; uniform float uR; uniform float uOut; varying vec3 vCol;
+    vertexShader: /* glsl */`attribute vec4 aSeed; attribute vec2 aEnd; uniform float uTime; uniform vec3 uHead; uniform vec3 uC; uniform float uR; uniform float uOut; varying vec3 vCol; varying vec2 vQ;
 void main(){
   const float B = 1100.0;
   vec3 ax = normalize(cross(uHead, vec3(0.0, 1.0, 0.0))), ay = cross(ax, uHead);
-  float v = 70.0 + 190.0 * aSeed.w * aSeed.w, along = B * 0.5 - mod(aSeed.z * B + uTime * v, B);
-  vec3 rel = ax * (aSeed.x - 0.5) * B + ay * (aSeed.y - 0.5) * B + uHead * (along + aEnd * v * 0.16);
-  float rp = length(rel - uHead * dot(rel, uHead)), ah = dot(rel, uHead);
+  float v = 26.0 + 74.0 * aSeed.w * aSeed.w, along = B * 0.5 - mod(aSeed.z * B + uTime * v, B), big = pow(fract(aSeed.y * 37.7), 7.0);
+  vec3 rel0 = ax * (aSeed.x - 0.5) * B + ay * (aSeed.y - 0.5) * B + uHead * along;
+  float rp = length(rel0 - uHead * along), ah = along;
   float wake = ah < 0.0 ? mix(smoothstep(uR * 0.95, uR * 1.35, rp), 1.0, smoothstep(0.0, uR * 6.0, -ah)) : 1.0;   // downstream of the bubble
-  float clear = smoothstep(uR * 1.02, uR * 1.3, length(rel)) * wake;
-  float fade = smoothstep(B * 0.5, B * 0.36, abs(along));
-  vCol = mix(vec3(1.0, 0.72, 0.42), vec3(0.72, 0.84, 1.0), fract(aSeed.x * 91.7)) * (0.25 + 0.75 * fract(aSeed.y * 57.3)) * clamp(clear, 0.0, 1.0) * fade * (1.0 - 0.75 * aEnd) * uOut * 0.65;
-  gl_Position = projectionMatrix * viewMatrix * vec4(uC + rel, 1.0);
+  float clear = smoothstep(uR * 1.02, uR * 1.3, length(rel0)) * wake;
+  vec3 p = uC + rel0, V = normalize(cameraPosition - p), side = normalize(cross(uHead, V)); float d = distance(cameraPosition, p);
+  float w = max(0.10 + 0.5 * big, d * 0.0009), L = v * (0.05 + 0.05 * aSeed.w) + w;   // never thinner than about a pixel: a hairline would flicker
+  p += side * aEnd.x * w + uHead * (aEnd.y * (L + 2.0 * w) - w);
+  float fade = smoothstep(B * 0.5, B * 0.34, abs(along)) * smoothstep(14.0, 70.0, d);
+  vQ = vec2(aEnd.x, aEnd.y);
+  vCol = mix(vec3(1.0, 0.70, 0.38), vec3(0.62, 0.78, 1.0), smoothstep(0.35, 0.9, fract(aSeed.x * 91.7))) * (0.12 + 0.55 * fract(aSeed.y * 57.3) + 1.2 * big) * clamp(clear, 0.0, 1.0) * fade * uOut * 0.42 * min(1.0, (0.10 + 0.5 * big) / (d * 0.0009) + 0.25);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`,
-    fragmentShader: /* glsl */`varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol, 1.0); }`,
+    fragmentShader: /* glsl */`varying vec3 vCol; varying vec2 vQ; void main(){ float a = exp(-vQ.x * vQ.x * 3.5) * smoothstep(0.0, 0.10, vQ.y) * pow(1.0 - vQ.y, 1.8); gl_FragColor = vec4(vCol * a, 1.0); }`,
   }));
   streaks.frustumCulled = false; streaks.renderOrder = 6; group.add(streaks);
   return { group, centre: C, radius: R, update(out) { group.visible = out > 0.001; } };

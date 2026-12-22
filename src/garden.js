@@ -213,7 +213,7 @@ uniform float uTexSz;
 #ifdef TRIPLANAR
 uniform sampler2D uArm; uniform float uTriS; uniform float uMoss; uniform float uWet;
 #endif
-uniform float uExhibit; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uDiskPos; uniform vec3 uDiskGlow; uniform vec3 uFlashPos; uniform vec3 uFlashCol; varying vec3 vWPos;
+uniform float uExhibit; uniform vec3 uKeyDir; uniform vec3 uKeyCol; uniform vec3 uDiskPos; uniform vec3 uDiskGlow; uniform vec3 uFlashPos; uniform vec3 uFlashCol; varying vec3 vWPos;
 uniform float uSnowCover; uniform float uRainWet;
 `;
   // weather on every surface: snow lies on whatever faces the sky, patchy until there is a lot of it; rain darkens and glosses
@@ -252,16 +252,26 @@ diffuseColor.rgb *= tcol.rgb * mix(1.0, tarm.r, 0.85);
   vec3 wnn = normalize(nX.zyx * tbw.x + nY.xzy * tbw.y + nZ.xyz * tbw.z);
   normal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz); }`;
   const FDRAIN = `
+vec3 gNw = inverseTransformDirection(normal, viewMatrix), gVw = normalize(cameraPosition - vWPos);
 #ifdef TRANSLUCENT
-{ vec3 Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-  float bl = max(dot(-normal, Lv), 0.0);
-  float fw = pow(max(dot(normalize(vWPos - cameraPosition), uSunDir), 0.0), 4.0);
-  outgoingLight += diffuseColor.rgb * uSunCol * (0.06 * bl + 0.18 * fw) * step(0.0, uSunDir.y); }
+{ float bl = max(dot(-gNw, uKeyDir), 0.0), fw = pow(max(dot(-gVw, uKeyDir), 0.0), 4.0);   // the key light through a leaf: greener and yellower than off it, brightest looking into the light
+  outgoingLight += diffuseColor.rgb * vec3(1.05, 1.18, 0.5) * uKeyCol * (0.10 * bl + 0.16 * fw * (0.4 + bl)) * gShade; }
 #endif
 {
   float Ld = drainAt(vWPos);
-  vec3 exh = groundLight(vWPos.xz) * uExhibit * uLightGain * clamp(1.25 - vWPos.y * 0.12, 0.35, 1.25);
-  outgoingLight = outgoingLight * mix(1.0, Ld, 0.93) + diffuseColor.rgb * exh * Ld;
+  vec3 lvD; vec4 lvS = lvAt(vWPos, lvD); vec3 exh = vec3(0.0);
+  if (lvS.a > 1e-5) {   // the exhibit's lights, from the side they are on
+    exh = lvS.rgb * lvFace(lvS.a, lvD, gNw);
+    #ifdef TRANSLUCENT
+    exh += lvS.rgb * vec3(0.8, 1.0, 0.45) * lvFace(lvS.a, lvD, -gNw) * 0.55;
+    #endif
+    exh *= diffuseColor.rgb * uExhibit * uLightGain;
+    #ifdef STANDARD
+    float gl = 1.0 - roughnessFactor; if (gl > 0.25) { float dl0 = length(lvD); vec3 hv = normalize(gVw + lvD / max(dl0, 1e-5));   // and a glint of them in anything polished or wet
+      exh += lvS.rgb * (dl0 / lvS.a) * pow(max(dot(gNw, hv), 0.0), mix(12.0, 220.0, gl * gl)) * gl * gl * mix(0.05, 0.35, metalnessFactor + 0.2 * gl) * uExhibit * uLightGain; }
+    #endif
+  }
+  outgoingLight = outgoingLight * mix(1.0, Ld, 0.88) + exh * Ld;
   outgoingLight = gshift(outgoingLight, vWPos);
   vec3 dd = uDiskPos - vWPos; float dl = length(dd);
   outgoingLight += diffuseColor.rgb * uDiskGlow * (0.35 + 0.65 * max(dot(normalize((viewMatrix * vec4(dd / dl, 0.0)).xyz), normal), 0.0)) / (1.0 + dl * dl / 180.0);
@@ -944,7 +954,7 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
     uniforms: Object.assign({}, U, { tRefl: { value: reflRT.texture }, tWN: { value: TX.waternormals }, tFloor: { value: ST.diff }, uRes: { value: new THREE.Vector2(1, 1) }, uRipple: { value: ripples } }),
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: COMMON + `
-      uniform sampler2D tRefl, tWN, tFloor; uniform vec2 uRes; uniform vec4 uRipple[6]; uniform vec3 uSunCol; uniform vec3 uSunDir; uniform float uExhibit;
+      uniform sampler2D tRefl, tWN, tFloor; uniform vec2 uRes; uniform vec4 uRipple[6]; uniform vec3 uKeyCol; uniform vec3 uKeyDir; uniform float uExhibit;
       varying vec3 vW;
       void main(){
         vec2 p = vW.xz;
@@ -962,8 +972,8 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
         float ca = texture2D(tWN, fp * 0.55 + uTime * 0.03).r * texture2D(tWN, fp * 0.73 - uTime * 0.025).g;
         vec3 light = uAmb * 1.6 + uSun * (0.5 + 2.6 * smoothstep(0.2, 0.42, ca)) + groundLight(p) * uExhibit * uLightGain * 0.9;
         vec3 col = mix(fl * light, refl, clamp(fres + 0.06, 0.0, 1.0));
-        vec3 H = normalize(uSunDir + V);
-        col += uSunCol * pow(max(dot(N, H), 0.0), 600.0) * 5.0 * step(0.0, uSunDir.y);
+        vec3 H = normalize(uKeyDir + V);
+        col += uKeyCol * pow(max(dot(N, H), 0.0), 600.0) * 5.0;
         col *= mix(1.0, Ld, 0.93); col = gshift(col, vW);
         gl_FragColor = vec4(mix(uFogColor, col, fogF(distance(cameraPosition, vW))), 1.0);
       }`,

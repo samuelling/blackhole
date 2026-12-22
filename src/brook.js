@@ -128,7 +128,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
     vertexShader: `attribute vec2 aFlow; attribute vec3 aQ; varying vec3 vW; varying vec2 vFlow; varying vec3 vQ;
       void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vFlow = aFlow; vQ = aQ; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: COMMON + `
-      uniform sampler2D tWN; uniform vec3 uSunCol; uniform vec3 uSunDir; uniform float uExhibit;
+      uniform sampler2D tWN; uniform vec3 uKeyCol; uniform vec3 uKeyDir; uniform float uExhibit;
       varying vec3 vW; varying vec2 vFlow; varying vec3 vQ;
       void main(){
         vec2 p = vW.xz; float q = abs(vQ.x), spd = length(vFlow);
@@ -151,7 +151,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
         float fn = mix(vnoise(ub * 3.3), vnoise(ua * 3.3), wa) * 0.6 + mix(vnoise(ub * 9.0 + 5.0), vnoise(ua * 9.0 + 5.0), wa) * 0.4;
         float foam = smoothstep(0.64, 0.84, fn + 0.2 * smoothstep(0.75, 1.0, q) * min(spd * 1.5, 1.0) + 0.6 * vQ.z - 0.12) * max(smoothstep(0.3, 0.8, spd), vQ.z);   // none on still water
         c = mix(c, vec3(0.8, 0.85, 0.88) * (uAmb * 0.9 + uSun * 0.3 + gl * 0.4), foam * 0.8); a = max(a, foam * 0.85);
-        vec3 H = normalize(uSunDir + V); float spec = pow(max(dot(N, H), 0.0), 420.0) * step(0.0, uSunDir.y); c += uSunCol * spec * 4.0; a = max(a, min(1.0, spec * 3.0));
+        vec3 H = normalize(uKeyDir + V); float spec = pow(max(dot(N, H), 0.0), 420.0); c += uKeyCol * spec * 4.0; a = max(a, min(1.0, spec * 3.0));
         c *= mix(1.0, drainAt(vW), 0.93); c = gshift(c, vW);
         gl_FragColor = vec4(mix(uFogColor, c, fogF(distance(cameraPosition, vW))), a);
       }` });
@@ -255,7 +255,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
           mat4 m = modelMatrix * instanceMatrix; vec4 w = m * vec4(p, 1.0); vW = w.xyz; vN = normalize(mat3(m) * normal); vO = position; vK = aKoi; vFin = aFin; vDeep = aDeep - p.y * length(m[1].xyz);
           gl_Position = projectionMatrix * viewMatrix * w; }`,
       fragmentShader: COMMON + `
-        uniform vec3 uSunDir; uniform float uExhibit; varying vec3 vW; varying vec3 vN; varying vec3 vO; varying vec4 vK; varying float vFin; varying float vDeep;
+        uniform vec3 uKeyDir; uniform float uExhibit; varying vec3 vW; varying vec3 vN; varying vec3 vO; varying vec4 vK; varying float vFin; varying float vDeep;
         void main(){
           float sd = vK.x, v = vK.w, ang = atan(vO.x, vO.y);                                           // the pattern wraps over the back
           float n1 = vnoise(vec2(vO.z * 4.2 + sd * 17.0, ang * 1.3 + sd * 5.0)), n2 = vnoise(vec2(vO.z * 12.0 - sd * 9.0, ang * 3.2 + 3.0 + sd));
@@ -268,7 +268,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
           c = mix(c, white * 0.92, smoothstep(0.0, -0.07, vO.y) * 0.75);                                // pale belly
           c = mix(c, mix(c, white, 0.45), vFin);
           vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
-          vec3 light = uAmb * 0.95 + uSun * 0.34 * (0.35 + 0.65 * max(dot(N, uSunDir), 0.0)) + groundLight(vW.xz) * uExhibit * uLightGain * 0.5;
+          vec3 light = uAmb * 0.95 + uSun * 0.34 * (0.35 + 0.65 * max(dot(N, uKeyDir), 0.0)) + groundLight(vW.xz) * uExhibit * uLightGain * 0.5;
           c *= light; float under = 1.0 - exp(-max(vDeep, 0.0) * 1.7);                       // the deeper it swims, the more of the water's own colour lies over it
           c = mix(c * vec3(0.9, 0.97, 0.92), vec3(0.05, 0.075, 0.05) * light, under * 0.75);
           c *= mix(1.0, drainAt(vW), 0.93); c = gshift(c, vW);
