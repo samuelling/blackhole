@@ -88,27 +88,24 @@ export function makeBrook(base, edgeR, CENTRE) {
 /** Everything you see of it: banks, water, pond, the slabs over it, the fall. ground(x, z) is the cut ground (field.js terrainAt). */
 export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, lite, bridge }) {
   const group = new THREE.Group(); group.name = 'brook';
-  const pos = [], col = [], uv = [], idx = [];
-  const dry = [0.26, 0.25, 0.21], wet = [0.2, 0.18, 0.15], turf = [0.19, 0.25, 0.11], silt = [0.12, 0.115, 0.09];
-  const vert = (x, z, sink, wy) => { const y = ground(x, z) - sink, h = y - wy, k = ss(0.14, 0.02, h), g = ss(0.08, 0.22, h); pos.push(x, y, z); uv.push(x / 1.6, z / 1.6);
-    const deep = ss(0.12, 0.5, -h), mottle = 0.8 + 0.4 * (Math.sin(x * 3.1 + z * 1.7) * Math.sin(x * 1.3 - z * 2.9) * 0.5 + 0.5);
-    for (let c = 0; c < 3; c++) col.push(lerp(lerp(lerp(dry[c], wet[c], k), turf[c], g), silt[c], deep) * mottle); };
+  const pos = [], nor = [], hgt = [], idx = [];
+  // each point stands on the cut ground itself, faces the way that ground slopes, and knows how high it is above the water (ground.js clothes it by that)
+  const vert = (x, z, sink, wy) => { const y = ground(x, z), e = 0.07, nx = ground(x - e, z) - ground(x + e, z), nz = ground(x, z - e) - ground(x, z + e), l = Math.hypot(nx, 2 * e, nz); pos.push(x, y - sink, z); nor.push(nx / l, 2 * e / l, nz / l); hgt.push(y - wy); };
   // the banks, as a ribbon of cross-sections along the brook
   let first = 0; while (first < B.n - 1 && Math.hypot(B.X[first] - B.POND.x, B.Z[first] - B.POND.z) < B.pondR(Math.atan2(B.Z[first] - B.POND.z, B.X[first] - B.POND.x)) - 0.4) first++;
-  const NS = 11;
+  const UP = [0.8, 0.6, 0.42, 0.26, 0.12], NS = 23;
   for (let i = first; i < B.n; i++) { const hw = B.HW[i], bw = B.BW[i], nx = -B.TZ[i], nz = B.TX[i];
-    const offs = [hw + bw + 0.45, hw + bw, hw + 0.55 * bw, hw + 0.2 * bw, hw + 0.03, hw * 0.55];
-    for (let k = 0; k < NS; k++) { const o = k < 5 ? -offs[k] : k === 5 ? 0 : offs[10 - k], a = Math.abs(o); vert(B.X[i] + nx * o, B.Z[i] + nz * o, a > hw + bw - 0.01 ? (a > hw + bw + 0.2 ? 0.12 : 0.02) : 0, B.WY[i]); }
+    const offs = [hw + bw + 0.55, hw + bw + 0.25, hw + bw, ...UP.map(u => hw + u * bw), hw + 0.03, hw * 0.75, hw * 0.4];
+    for (let k = 0; k < NS; k++) { const q = k < 11 ? k : 22 - k, o = k < 11 ? -offs[k] : k === 11 ? 0 : offs[q]; vert(B.X[i] + nx * o, B.Z[i] + nz * o, k === 11 ? 0 : q === 0 ? 0.10 : q === 1 ? 0.012 : q === 2 ? 0.004 : 0, B.WY[i]); }
     if (i > first) { const a = (i - first - 1) * NS, b = a + NS; for (let k = 0; k < NS - 1; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1); } }
   // the pond's banks and bed: rings about its centre
-  { const base = pos.length / 3, NA = 72, rings = [[1, B.POND.bank + 0.45], [1, B.POND.bank], [1, 0.55 * B.POND.bank], [1, 0.2 * B.POND.bank], [1, 0.03], [0.8, 0], [0.4, 0], [0, 0]];
+  { const base = pos.length / 3, NA = 128, b = B.POND.bank, rings = [[1, b + 0.55, 0.10], [1, b + 0.25, 0.012], [1, b, 0.004], ...UP.map(u => [1, u * b, 0]), [1, 0.03, 0], [0.9, 0, 0], [0.7, 0, 0], [0.4, 0, 0], [0, 0, 0]];
     for (let a = 0; a < NA; a++) { const th = a / NA * 6.2832, R = B.pondR(th), cx = Math.cos(th), cz = Math.sin(th);
-      rings.forEach(([q, o], k) => { const r = R * q + o; vert(B.POND.x + cx * r, B.POND.z + cz * r, k === 0 ? 0.12 : k === 1 ? 0.02 : 0, B.pondY); }); }
+      for (const [q, o, sink] of rings) { const r = R * q + o; vert(B.POND.x + cx * r, B.POND.z + cz * r, sink, B.pondY); } }
     const NR = rings.length; for (let a = 0; a < NA; a++) { const p = base + a * NR, q = base + ((a + 1) % NA) * NR; for (let k = 0; k < NR - 1; k++) idx.push(p + k, p + k + 1, q + k, q + k, p + k + 1, q + k + 1); } }
-  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  bg.setIndex(idx); bg.computeVertexNormals();
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); bg.setAttribute('aBank', new THREE.Float32BufferAttribute(hgt, 1)); bg.setIndex(idx);
   gravel.diff.wrapS = gravel.diff.wrapT = THREE.RepeatWrapping;
-  const banks = new THREE.Mesh(bg, P.std({ map: gravel.diff, normalMap: gravel.nor, roughness: 0.92, vertexColors: true, side: THREE.DoubleSide }, { key: 'brookbank', packN: true })); banks.receiveShadow = true; group.add(banks);
+  const banks = new THREE.Mesh(bg, gravel.bank); banks.receiveShadow = true; group.add(banks);
 
   // the water: a ribbon at the water level, and the pond's surface; each vertex carries which way and how fast the water runs
   const wp = [], wf = [], wq = [], wi = [];

@@ -59,7 +59,7 @@ export const LOOKS = {
                  flStyle: 'dianthus', flCol: '#e0458f', flEye: '#a0205a', flIn: 1.2, flN: 90, flAt: 'stalks', stemR: 0.05 },
   echinops:    { form: 'upright', stems: 8, perStem: 7, lean: [0.2, 0.5], leaf: 'fern', leafIn: [3, 6], leafCol: '#7d8f7a', stemCol: '#a8b0a8',
                  flStyle: 'echinops', flCol: '#5a78d0', flIn: 2.1, flN: 18, flAt: 'tips', persist: [3, 4] },
-  eutrochium:  { form: 'upright', stems: 9, perStem: 8, opposite: true, lean: [0.15, 0.4], leaf: 'serrate', leafIn: [2.8, 7], leafCol: '#3f5e30', stemCol: '#6a3a4a',
+  eutrochium:  { form: 'upright', stems: 9, perStem: 8, opposite: true, lean: [0.15, 0.4], leaf: 'serrate', leafIn: [2.8, 7], leafCol: '#3f5e30', stemCol: '#57434a',
                  flStyle: 'joepye', flCol: '#c48aa8', flIn: 10, flN: 9, flAt: 'tips' },
   gaillardia:  { form: 'upright', stems: 12, perStem: 4, basal: 14, lean: [0.4, 0.8], leaf: 'lance', leafIn: [1.4, 4], leafCol: '#6e8458', stemCol: '#7a8a5a',
                  flStyle: 'gaillardia', flCol: '#c8321e', flCol2: '#f2c22a', flEye: '#7a2a12', flIn: 2.8, flN: 22, flAt: 'tips' },

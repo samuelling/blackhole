@@ -74,7 +74,8 @@ export const HEAPS = [[35.4, 63.4, 4.7, 2.9], [-35.6, 62.8, 5.3, 3.2], [35.8, -3
 const lumpOf = (hi, a) => 0.82 + 0.2 * Math.sin(3 * a + hi) + 0.12 * Math.sin(7 * a + 2 * hi);
 /** How high heap hi's mound stands above the ground here (0 off it). */
 export function moundAt(hi, x, z) { const [hx, hz, R, H] = HEAPS[hi], dx = x - hx, dz = z - hz, r = Math.hypot(dx, dz); if (r > R * 1.4) return 0; const a = Math.atan2(dz, dx);
-  return H * lumpOf(hi, a) * Math.max(0, 1 - Math.pow(r / (R * lumpOf(hi, a + 1.3)), 1.7)); }
+  const t = Math.min(1, r / (R * 0.62)), k = t * t * (3 - 2 * t);   // its lumps belong to its skirts: round the middle it is one rounded top, not a crown of points
+  return H * (0.80 + (lumpOf(hi, a) - 0.80) * k) * Math.max(0, 1 - Math.pow(r / (R * lumpOf(hi, a + 1.3)), 1.7)); }
 function counts(L, lite) {
   return { foundation: Math.round(L * 6.5) + 2, builder: Math.round(L * 34) + 6, through: Math.max(2, Math.round(L / 0.9) + 1), cope: Math.ceil(L / 0.115) + 3,
     hearting: Math.round(L * (lite ? 34 : 55)), pinning: Math.round(L * (lite ? 6 : 10)) + 4 };
@@ -252,14 +253,17 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
       fill(4, area / 0.02 * k * (lite ? 0.4 : 0.7), 0.9, false); fill(0, 30 * k, 0.9, true); fill(1, 40 * k, 0.9, true);
       const rec = { group: new THREE.Group(), type: 'newengland', list, meta, hi, taken: new Set(store.heapTaken[hi] || []) }; root.add(rec.group); heaps.push(rec);
       // and the core under them, a little smaller, for what you cannot see
-      const NR = 16, NA = 72, cp = [], ci = [];                                    // the same lumpy mound as the stones lie on, a hand lower
-      for (let k = 0; k <= NR; k++) for (let a = 0; a < NA; a++) { const th = a / NA * 6.2832, r = R * 1.25 * k / NR, x = hx + Math.cos(th) * r, z = hz + Math.sin(th) * r; cp.push(x, heightAt(x, z) + Math.max(-0.05, moundAt(hi, x, z) - 0.2), z); }
+      const NR = lite ? 20 : 46, NA = lite ? 84 : 168, cp = [], ci = [], tone = [];   // the same lumpy mound as the stones lie on, a hand lower, and rubble itself: each lump a stone's end
+      const h2 = (a, b, s) => { const v = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+      const lump = (x, z) => { const S = 0.19, gx = Math.floor(x / S), gz = Math.floor(z / S); let d1 = 9, d2 = 9, id = 0; for (let a = gx - 1; a <= gx + 1; a++) for (let b = gz - 1; b <= gz + 1; b++) { const d = Math.hypot((a + 0.15 + 0.7 * h2(a, b, 1)) * S - x, (b + 0.15 + 0.7 * h2(a, b, 2)) * S - z) / S; if (d < d1) { d2 = d1; d1 = d; id = h2(a, b, 3); } else if (d < d2) d2 = d; }
+        const k = Math.min(1, (d2 - d1) * 1.9); return [Math.sqrt(k) * 0.075 * (0.5 + id), (0.45 + 0.75 * id) * (0.35 + 0.65 * k)]; };
+      for (let k = 0; k <= NR; k++) for (let a = 0; a < NA; a++) { const th = a / NA * 6.2832, r = R * 1.25 * k / NR, x = hx + Math.cos(th) * r, z = hz + Math.sin(th) * r, m = moundAt(hi, x, z), [up, tn] = lump(x, z); cp.push(x, heightAt(x, z) + Math.max(-0.05, m - 0.24) + (m > 0.14 ? up : 0), z); tone.push(tn); }
       for (let k = 0; k < NR; k++) for (let a = 0; a < NA; a++) { const p = k * NA + a, q = k * NA + (a + 1) % NA; ci.push(p, q, p + NA, q, q + NA, p + NA); }   // wound to face up and out
       const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); cg.setIndex(ci); cg.computeVertexNormals();
       { // the core wears the stone's own surface (small rubble and dirt between the stones, not a painted dome), a shade darker
         const sample = stoneAt('newengland', 'hearting', 4242 + hi, 1).geometry.attributes, n = cg.attributes.position.count;
         for (const [k, w, f] of [['aColA', 3, 0.55], ['aColB', 3, 0.55], ['aStone', 4, 1], ['aFresh', 1, 0]]) { const src = sample[k], arr = new Float32Array(n * w);
-          for (let i = 0; i < n; i++) for (let c = 0; c < w; c++) arr[i * w + c] = (src ? src.array[c] : 0) * (k === 'aStone' ? 1 : f); cg.setAttribute(k, new THREE.BufferAttribute(arr, w)); } }
+          for (let i = 0; i < n; i++) for (let c = 0; c < w; c++) arr[i * w + c] = (src ? src.array[c] : 0) * (k === 'aStone' ? 1 : f * 1.35 * tone[i]); cg.setAttribute(k, new THREE.BufferAttribute(arr, w)); } }
       const core = new THREE.Mesh(cg, matOf('newengland', false)); core.castShadow = core.receiveShadow = true; rec.group.add(core);
       queueBuilt(null, rec, 'heap', 'newengland', list); garden.blockRound(hx, hz, R * 0.82);
     });

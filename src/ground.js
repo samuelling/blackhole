@@ -106,11 +106,14 @@ Slab slabAt(vec2 p, vec2 dpx, vec2 dpy, float px){
 
 // ----------------------------------------------------------------------- the ground itself, and the grass on it
 export function createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale }) {
-  const groundMat = P.std({ color: 0xffffff, roughness: 1 }, {
-    key: 'ground2', extra: sh => {
+  // bank: the same ground where the brook has cut it (brook.js): turf down the slope, then bare earth, then stones, wet at the water's edge and silted over under it
+  const make = bank => P.std({ color: 0xffffff, roughness: 1, side: bank ? THREE.DoubleSide : THREE.FrontSide }, {
+    key: bank ? 'ground2b' : 'ground2', extra: sh => {
+      if (bank) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBank; varying float vBank;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBank = aBank;');
       Object.assign(sh.uniforms, { tTC: { value: TX.gr_turf_c }, tTN: { value: TX.gr_turf_n }, tSC: { value: TX.gr_soil_c }, tSN: { value: TX.gr_soil_n }, tLC: { value: TX.gr_lime_c }, tLN: { value: TX.gr_lime_n }, tCC: { value: TX.gr_chip_c }, tCN: { value: TX.gr_chip_n }, tPC: { value: TX.gr_stone_c } });
       // nine pictures here + three masks + light volume + shadow map + environment = 15 samplers: many GPUs (Apple's included) stop at 16
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+${bank ? 'varying float vBank;' : ''}
 uniform sampler2D uGroundMask, uGroundMask2, uOwnMask, tTC, tTN, tSC, tSN, tLC, tLN, tCC, tCN, tPC; uniform vec4 uMeadow[2]; uniform vec3 uSeasonTint;
 ${FIELD_GLSL}${LAWN_GLSL}${PAVING_GLSL}
 vec3 nrmOf(vec3 t){ vec2 a = t.xy * 2.0 - 1.0; return vec3(a, sqrt(max(0.05, 1.0 - dot(a, a)))); }`)
@@ -119,9 +122,10 @@ vec2 gq = vWPos.xz; ${MASKUV}
 vec4 gm = texture2D(uGroundMask, muv), g2 = texture2D(uGroundMask2, muv);
 float gcore = smoothstep(0.5, 0.95, texture2D(uGroundMask, muv, 5.0).b);   // 1 along the trodden middle of a path, falling to 0 at its edges
 if (mout) { gm = vec4(1.0, 0.0, 0.0, 1.0); g2 = vec4(0.0, 1.0, 0.0, 1.0); gcore = 1.0; }
-if (length(gq - vec2(0.0, 12.0)) > landEdge(gq) - 0.55 * vnoise(gq * 1.3)) discard;   // the turf is torn off where the land ends
+${bank ? `{ float bn = (vnoise(gq * 1.9) - 0.5) * 0.20 + (vnoise(gq * 6.7) - 0.5) * 0.09, hh = vBank + bn, s = smoothstep(0.27, 0.13, hh), p = smoothstep(0.10, 0.02, hh); gm = vec4(1.0 - s, s * (1.0 - p), s * p, 1.0); g2 = vec4(0.0, 1.0, smoothstep(0.12, 0.0, vBank + bn * 0.4), 1.0); gcore = 0.35; }
+` : `if (length(gq - vec2(0.0, 12.0)) > landEdge(gq) - 0.55 * vnoise(gq * 1.3)) discard;   // the turf is torn off where the land ends
 vec2 omv = (gq - vec2(${OWNM.x0.toFixed(1)}, ${OWNM.z0.toFixed(1)})) / ${OWNM.s.toFixed(1)}; if (texture2D(uOwnMask, omv).g > 0.3) discard;   // and cut away over the brook and the pond, whose banks are their own mesh
-vec2 gdx = dFdx(gq), gdy = dFdy(gq); float gpx = max(length(gdx), length(gdy)); vec3 gto = cameraPosition - vWPos; vec2 gtc = normalize(gto.xz + 1e-4);
+`}vec2 gdx = dFdx(gq), gdy = dFdy(gq); float gpx = max(length(gdx), length(gdy)); vec3 gto = cameraPosition - vWPos; vec2 gtc = normalize(gto.xz + 1e-4);
 float mead = 0.0; for (int i = 0; i < 2; i++) mead = max(mead, 1.0 - smoothstep(uMeadow[i].z - 1.6, uMeadow[i].z, distance(gq, uMeadow[i].xy)));
 float fld0 = fieldF(gq), gsw = swathF(gq), fld = fld0 * mix(0.22, 1.0, gsw);   // beyond the wall line the lawn runs out into field: mown, with swaths of meadow
 
@@ -135,9 +139,9 @@ cL = mix(cL, cL * vec3(0.72, 0.80, 0.55), fld * gsw); cL *= mix(vec3(1.0), vec3(
 vec2 uS = gq / 1.7; vec3 cS = texture2D(tSC, uS).rgb * (0.78 + 0.44 * vnoise(gq * 0.9)), nS = texture2D(tSN, uS).xyz;
 
 // gravel: limestone rolled hard where feet go, loose chippings gathered at the sides
-vec2 uG = gq / 2.0, uG2 = mat2(0.28, 0.96, -0.96, 0.28) * gq / 2.3 + 0.61, uC = gq / 1.55; float gv = vnoise(gq * 0.55 + 2.0);
+vec2 uG = gq / 2.0, uG2 = mat2(0.28, 0.96, -0.96, 0.28) * gq / 2.3 + 0.61, uC = gq / ${bank ? '4.4' : '1.55'}; float gv = vnoise(gq * 0.55 + 2.0);
 vec3 lA = texture2D(tLC, uG).rgb, lB = texture2D(tLC, uG2).rgb, nG = texture2D(tLN, uG).xyz, cC = texture2D(tCC, uC).rgb, nC = texture2D(tCN, uC).xyz;
-float loose = smoothstep(0.30, 0.62, nC.z * 0.42 + (1.0 - gcore) * 0.62 + (gv - 0.5) * 0.42 - nG.z * 0.12);
+float loose = smoothstep(${bank ? '-0.9, -0.5' : '0.30, 0.62'}, nC.z * 0.42 + (1.0 - gcore) * 0.62 + (gv - 0.5) * 0.42 - nG.z * 0.12);
 vec3 cG = mix(mix(lA, lB, smoothstep(0.4, 0.6, vnoise(gq * 0.45))), cC, loose) * (0.84 + 0.26 * vnoise(gq * 0.31 + 4.0)) * mix(0.86, 1.05, gcore);
 cG = mix(cG, vec3(0.055, 0.062, 0.026) * (0.6 + 0.9 * nC.z), (1.0 - gcore) * smoothstep(0.56, 0.86, vnoise(gq * 1.9 + 11.0)) * 0.5);   // moss and leaf mould creeping in from the edges
 vec3 nGG = mix(nrmOf(nG) * vec3(1.5, 1.5, 1.0), nrmOf(nC) * vec3(1.25, 1.25, 1.0), loose); float hG = mix(nG.z, nC.z, loose);
@@ -159,13 +163,14 @@ if (wP > 0.001) { Slab sl = slabAt(gq, gdx, gdy, gpx); vec3 st = textureGrad(tPC
 vec3 gN = vec3(nrmOf(nL).xy * 0.55, 1.0) * wL + nrmOf(nS) * vec3(1.3, 1.3, 1.0) * wS + nGG * wG + nP * wP;
 float gRough = 0.92 * wL + 0.95 * wS + 0.93 * wG + rP * wP, gWet = g2.b * (wG + wP + wS * 0.5);
 vec3 gAlb = (cL * wL + cS * wS + cG * wG + cP * wP) * mix(1.0, g2.g, 0.9) * mix(1.0, 0.55, gWet * (1.0 - gBrass));
+${bank ? 'gAlb = mix(gAlb, gAlb * mix(vec3(0.24, 0.235, 0.22), vec3(0.58, 0.53, 0.46), vnoise(gq * 7.0)), wG); gAlb = mix(gAlb, vec3(0.052, 0.050, 0.036) * (0.7 + 0.6 * nC.z), smoothstep(-0.04, -0.42, vBank) * 0.85);' : ''}
 diffuseColor.rgb *= gAlb;`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(gRough, 0.2, gWet * 0.8), 0.05, 1.0);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(gRough, ' + (bank ? '0.5' : '0.2') + ', gWet * 0.8), 0.05, 1.0);')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = gBrass * 0.75;')
-        .replace('#include <normal_fragment_maps>', '{ vec3 fn = fieldN(gq); normal = normalize((viewMatrix * vec4(normalize(vec3(gN.x, gN.z + 0.12, gN.y) + vec3(fn.x, 0.0, fn.z) * 1.12), 0.0)).xyz); }');
+        .replace('#include <normal_fragment_maps>', bank ? '{ vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix); normal = normalize((viewMatrix * vec4(normalize(fn * 1.1 + vec3(gN.x, 0.0, gN.y) * 0.9), 0.0)).xyz); }' : '{ vec3 fn = fieldN(gq); normal = normalize((viewMatrix * vec4(normalize(vec3(gN.x, gN.z + 0.12, gN.y) + vec3(fn.x, 0.0, fn.z) * 1.12), 0.0)).xyz); }');
     },
   });
-  groundMat.envMapIntensity = 0.55;
+  const groundMat = make(false), bankMat = make(true); groundMat.envMapIntensity = bankMat.envMapIntensity = 0.55;
   const ground = new THREE.Mesh(groundGeometry(), groundMat); ground.receiveShadow = true; scene.add(ground);
 
   // Three rings of tufts round the walker (12, 28 and 80 m across), drawn as ONE sward: past two metres they thin out smoothly (as 1/d²)
@@ -228,5 +233,5 @@ vColor = mix(vColor, vec3(0.25, 0.215, 0.09) * (0.6 + 0.6 * r1), (gmead0 * 0.42 
   });
   mat.envMapIntensity = 0.5;
   const grass = new THREE.Mesh(geo, mat); grass.frustumCulled = false; grass.receiveShadow = true; scene.add(grass);
-  return { ground, groundMat, grass };
+  return { ground, groundMat, bankMat, grass };
 }

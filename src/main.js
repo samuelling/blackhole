@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { Glow } from './glow.js';
+import { createGlobes } from './glass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { makeLayout, createGarden, loadAssets, MAP, WATER_Y } from './garden.js';
 import { createDrawer, to01, from01 } from './settings.js';
@@ -318,6 +319,17 @@ lpow = 0.14;
   for (const s of [-1, 1]) { ring_(s * 17.2, 0, 0.92, 0.40, 6, P.ice, 0.26, 1.4, 0.11); ring_(s * 17.2, 0, 0.5, 1.27, 4, P.ice, 0.18, 1.3, 0.05); }
   lpow = 0.42; light(TEMPLE.x, TEMPLE.lamp, TEMPLE.z, P.warm, 0.75, 1.7);
 }
+// and spots set in the grass, pointing up: under the hedges either side of the light tunnel (and the borders in front of them), at the foot of
+// each yew column along the canal, and under the best of the topiary. By night a clipped shape is only as good as the light on it
+{
+  const up = (x, z, tx, tz, c, p) => { lpow = p; light(x, 0.12, z, c, 0.13, 1.1); metal([x - tx * 0.02, 0, z - tz * 0.02], [x, 0.085, z], 0.03); }, A = layout.avenue, C = layout.canal;
+  for (const s of [-1, 1]) {
+    for (let z = A.z0 + 0.7; z <= A.z1; z += 2.3) up(s * (A.hedgeX - 0.95), z, s, 0, P.warm, 4.6);
+    up(s * (A.hedgeX - 0.1), A.z1 + 0.95, 0, -1, P.warm, 5.0);
+    for (let z = C.z0 + 1.2; z <= C.z1 - 1; z += 4.5) up(s * 5.02, z, s, 0, P.gold, 3.6);
+    up(s * 14.4, 12.6, 0, -1, P.warm, 4.0); up(s * 15.0, 15.4, 0, -1, P.warm, 4.0); up(s * 12.6, 15.2, 0, -1, P.warm, 2.6); up(s * 17.4, 15.2, 0, -1, P.warm, 2.6);
+  }
+}
 
 // ------------------------------------------------------------------ textures
 const lightVol = createLightVolume(VL); U.uLV.value = lightVol.tex;
@@ -429,46 +441,6 @@ const streamMat = new THREE.ShaderMaterial({
   fragmentShader: pointsMat.fragmentShader,
 });
 
-const globeMat = new THREE.ShaderMaterial({
-  uniforms: { ...U },
-  vertexShader: /* glsl */`
-  varying vec3 vW; varying vec3 vN; varying vec3 vC; varying vec3 vCtr;
-  void main(){
-    mat4 m = modelMatrix;
-    #ifdef USE_INSTANCING
-    m = m * instanceMatrix;
-    #endif
-    vec4 w = m * vec4(position,1.0); vW = w.xyz;
-    vN = normalize(mat3(m) * normal);
-    vCtr = (m * vec4(0.0,0.0,0.0,1.0)).xyz;
-    #ifdef USE_INSTANCING_COLOR
-    vC = instanceColor;
-    #else
-    vC = vec3(1.0);
-    #endif
-    gl_Position = projectionMatrix * viewMatrix * w;
-  }`,
-  fragmentShader: COMMON + /* glsl */`
-  varying vec3 vW; varying vec3 vN; varying vec3 vC; varying vec3 vCtr; uniform vec3 uKeyDir; uniform vec3 uKeyCol; uniform float uDay;
-  float n3(vec3 p){ return 0.5 * vnoise(p.xy * 1.0 + p.z * 1.7) + 0.5 * vnoise(p.yz * 1.1 - p.x * 1.3 + 5.0); }
-  vec3 around(vec3 d){ vec3 sky = mix(uFogColor * 1.25, uAmb * 2.6 + vec3(0.02, 0.03, 0.06) * (1.0 - uDay), smoothstep(-0.05, 0.6, d.y)), gnd = (uAmb * 1.5 + uSun * 0.5) * vec3(0.10, 0.15, 0.06); return mix(gnd, sky, smoothstep(-0.10, 0.06, d.y)) + uKeyCol * (0.35 * pow(max(dot(d, uKeyDir), 0.0), 12.0)); }   // roughly what lies about it
-  void main(){
-    vec3 V = normalize(cameraPosition - vW), N = normalize(vN); float nv = max(dot(N, V), 0.0), R = length(vW - vCtr);
-    float L = drainAt(vCtr + vec3(0.0,0.3,0.0)), pulse = 0.88 + 0.12*sin(uTime*0.9 + vCtr.x*0.7 + vCtr.z*0.3), id = fract(sin(dot(vCtr.xz, vec2(12.9, 78.2))) * 4375.5);
-    // through the glass: the way the eye's ray goes inside it, and the colour it gathers from the veils of coloured glass and the lamp at the heart
-    vec3 T = refract(-V, N, 0.68), acc = vec3(0.0); float chord = 2.0 * max(dot(-N, T), 0.0), g = 0.0;
-    for (int i = 0; i < 5; i++) { float s = (float(i) + 0.5) / 5.0 * chord; vec3 q = N + T * s; float r = length(q), tw = q.y * 2.4 + id * 6.3; q.xz = mat2(cos(tw), sin(tw), -sin(tw), cos(tw)) * q.xz;
-      float veil = smoothstep(0.50, 0.74, n3(q * vec3(2.6, 1.1, 2.6) + id * 9.0)) * smoothstep(1.0, 0.72, r); float core = exp(-r * r * 9.0);
-      acc += (mix(vC, vec3(1.0), 0.25) * core * 2.4 + mix(vC, vC.gbr, 0.22) * veil * 1.3 + vC * 0.16) * chord / 5.0; }
-    vec3 glow = acc * L * pulse * uLightGain * mix(1.0, 0.42, uDay);
-    vec3 out_ = refract(T, -normalize(N + T * chord), 1.47); if (dot(out_, out_) < 0.1) out_ = reflect(T, -N);
-    float F = 0.04 + 0.96 * pow(1.0 - nv, 5.0); vec3 H = normalize(uKeyDir + V), refl = around(reflect(-V, N)) + uKeyCol * pow(max(dot(N, H), 0.0), 900.0) * 30.0;
-    vec3 body = around(out_) * mix(vec3(0.72), vC * 1.1, 0.45) * (0.35 + 0.65 * nv) * mix(1.0, L, 0.85);   // the garden upside down in it, tinted
-    vec3 col = mix(body + glow, refl * mix(1.0, L, 0.85), F) + vC * pow(1.0 - nv, 2.5) * 0.22 * L * uLightGain;
-    gl_FragColor = vec4(mix(uFogColor, gshift(col, vW), fogF(distance(cameraPosition, vW))), 1.0);
-  }`,
-});
-
 // ------------------------------------------------------------------ build meshes
 let lightPts = null;
 {
@@ -479,12 +451,6 @@ let lightPts = null;
   g.setAttribute('aSeed', new THREE.Float32BufferAttribute(LSeed, 1));
   const pts = new THREE.Points(g, pointsMat); pts.frustumCulled = false; pts.renderOrder = 2; scene.add(pts); lightPts = pts;
 }
-{
-  const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 48, 32), globeMat, globes.length);
-  const m = new THREE.Matrix4(), col = new THREE.Color();
-  globes.forEach((g, i) => { m.compose(new THREE.Vector3(g.x, g.y, g.z), new THREE.Quaternion(), new THREE.Vector3(g.r, g.r, g.r)); im.setMatrixAt(i, m); im.setColorAt(i, col.setRGB(...g.c)); });
-  im.frustumCulled = false; scene.add(im);
-}
 
 // sky, stars, moon
 const starPR = { value: PR };
@@ -494,7 +460,7 @@ const CLOUD_GLSL = `
     float cloudAt(vec3 d, float t){ if(d.y < 0.012) return 0.0; vec2 p = d.xz/(d.y + 0.14)*1.05 + t*vec2(0.0045, 0.0017);
       float broken = smoothstep(0.72 - 0.5*uCloud, 0.99 - 0.5*uCloud, fbm(p*1.25)*0.78 + fbm(p*3.3 + 9.0)*0.22);
       return max(broken, uOver * (0.86 + 0.14*fbm(p*0.6))) * smoothstep(0.012, 0.14, d.y); }   // uOver: a solid deck, for rain, snow and fog`;
-let moon, moonHalo, envSkyMat, starsObj = null, starsGeo = null, spaceView = null, skyObj = null;
+let moon, envSkyMat, starsObj = null, starsGeo = null, spaceView = null, skyObj = null;
 {
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: { uSunDir: U.uSunDir, uDay: U.uDay, uTwi: U.uTwi, uNoSun: { value: 0 }, uPlayerF: U.uPlayerF, uTime: U.uTime, uCloud: U.uCloud, uOver: U.uOver, uMoonDir: U.uMoonDir, uGalN: U.uGalN, uGalC: U.uGalC, uLimit: U.uLimit, uHead: U.uHead, uOut: U.uOut, tNeb: NEBULA, uNebG: U.uNebG },
@@ -601,10 +567,6 @@ let moon, moonHalo, envSkyMat, starsObj = null, starsGeo = null, spaceView = nul
         gl_FragColor = vec4(c * mix(1.0, 0.55, uDay), 1.0);
       }` }));
   moon.renderOrder = -1; scene.add(moon);
-  moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), r = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-    r.addColorStop(0, 'rgba(255,255,255,0.5)'); r.addColorStop(0.25, 'rgba(255,255,255,0.12)'); r.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = r; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })(),
-    blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, color: 0x8899bb }));
-  moonHalo.renderOrder = -1; scene.add(moonHalo);
 }
 
 // ------------------------------------------------------------------ the garden itself
@@ -667,7 +629,8 @@ sunLight.castShadow = true; sunLight.shadow.mapSize.set(G.shadow, G.shadow);
 Object.assign(sunLight.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 320 });
 sunLight.shadow.bias = -0.0002; sunLight.shadow.normalBias = 0.024; sunLight.shadow.radius = 0.012;
 scene.add(sunLight, sunLight.target);
-const hemi = new THREE.HemisphereLight(0x5a6a90, 0x1a1612, 0.15); scene.add(hemi);
+const glass = createGlobes({ globes, U, COMMON, sun: sunLight, centre: new THREE.Vector3(layout.globeLawn.x, 1.5, layout.globeLawn.z), lite: LITE }); scene.add(glass.mesh, glass.spots);
+const hemi = new THREE.HemisphereLight(0x5a6a90, 0x1a1612, 0.15), HEMI_N = new THREE.Color(0.115, 0.155, 0.315), HEMI_NG = new THREE.Color(0.055, 0.045, 0.042), HEMI_D = new THREE.Color(0.50, 0.62, 0.88), HEMI_DG = new THREE.Color(0.20, 0.23, 0.13); scene.add(hemi);
 const moonLight = new THREE.DirectionalLight(0x8ca8ff, 0); scene.add(moonLight, moonLight.target);   // the moon's own light, cold and without shadows: the nebula is much the brighter
 const MOON_DIR = new THREE.Vector3(-0.25, 0.38, -1).normalize();   // replaced each frame by the real moon (updateSky)
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -752,15 +715,16 @@ function drainAtJS(p) {
 }
 
 // ------------------------------------------------------------------ post: gravitational lensing → bloom → output
-let rt, aoRT, aoRT2, bufW = 1, bufH = 1;
+let rt, aoRT, aoRT2, farRT, farRT2, bufW = 1, bufH = 1;
 function makeRT() {
-  if (rt) { rt.depthTexture.dispose(); rt.dispose(); aoRT.dispose(); aoRT2.dispose(); }
+  if (rt) { rt.depthTexture.dispose(); rt.dispose(); aoRT.dispose(); aoRT2.dispose(); farRT.dispose(); farRT2.dispose(); }
   const w = bufW = Math.floor(innerWidth * PR), h = bufH = Math.floor(innerHeight * PR);
   U.uEdge.value = MSAA > 0 ? 0.02 : 0.5;
-  rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: MSAA });   // multisampled: with alpha-to-coverage this smooths every leaf edge
+  rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: MSAA, generateMipmaps: !LITE, minFilter: LITE ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter, anisotropy: 8 });   // multisampled: with alpha-to-coverage this smooths every leaf edge
   rt.depthTexture = new THREE.DepthTexture(w, h); rt.depthTexture.type = THREE.UnsignedIntType;
   const o = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
   aoRT = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), o); aoRT2 = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), o);
+  farRT = new THREE.WebGLRenderTarget(Math.max(16, Math.round(100 * w / h)), 100, o); farRT2 = new THREE.WebGLRenderTarget(farRT.width, 100, o);
 }
 makeRT();
 // ambient occlusion from the depth buffer alone (half resolution): darkens creases, the foot of walls, the inside of hedges and borders
@@ -808,6 +772,23 @@ function renderAO() {
   renderer.setRenderTarget(aoRT); aoQuad.render(renderer);
   aoBlurMat.uniforms.tAO.value = aoRT.texture; renderer.setRenderTarget(aoRT2); aoBlurQuad.render(renderer);
 }
+// How near things are, all but the edges: one over the distance, small and well blurred. A hole bends the light of what is far behind it more
+// than of what is close behind, and a leaf against the sky is both: read sharp, that tears the picture along every outline; read soft, it does not.
+const farMat = new THREE.ShaderMaterial({
+  uniforms: { t: { value: null }, uStep: { value: new THREE.Vector2() }, uBlur: { value: 0 }, uProj: aoMat.uniforms.uProj, uNear: aoMat.uniforms.uNear, uFar: aoMat.uniforms.uFar }, depthTest: false, depthWrite: false, vertexShader: FS_VS,
+  fragmentShader: /* glsl */`uniform sampler2D t; uniform vec2 uStep, uProj; uniform float uBlur, uNear, uFar; varying vec2 vUv;
+    void main(){ float s = 0.0;
+      if (uBlur < 0.5) { for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { vec2 q = vUv + (vec2(float(i), float(j)) - 1.5) * uStep; float z = (uNear*uFar)/(uFar - (uFar - uNear)*texture2D(t, q).x); s += min(1.0 / (z * length(vec3((q * 2.0 - 1.0) * uProj, 1.0))), 0.14); } s /= 16.0; }
+      else { float w = 0.0; for (int i = -5; i <= 5; i++) { float k = exp(-float(i * i) / 11.0); s += texture2D(t, vUv + float(i) * uStep).r * k; w += k; } s /= w; }
+      gl_FragColor = vec4(s, 0.0, 0.0, 1.0); }`,
+});
+const farQuad = new FullScreenQuad(farMat);
+function renderFar() {
+  const u = farMat.uniforms, th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), w = farRT.width, h = farRT.height; u.uProj.value.set(th * camera.aspect, th);
+  u.t.value = rt.depthTexture; u.uBlur.value = 0; u.uStep.value.set(0.25 / w, 0.25 / h); renderer.setRenderTarget(farRT); farQuad.render(renderer);
+  u.uBlur.value = 1; u.t.value = farRT.texture; u.uStep.value.set(1 / w, 0); renderer.setRenderTarget(farRT2); farQuad.render(renderer);
+  u.t.value = farRT2.texture; u.uStep.value.set(0, 1 / h); renderer.setRenderTarget(farRT); farQuad.render(renderer);
+}
 // Schwarzschild bending angle, exact: alpha(b) = 2 * integral_0^u0 du / sqrt(1/b^2 - u^2 (1 - rs u)) - pi, with u = 1/r and u0 the closest approach.
 // Tabulated against p = -ln(1 - b_c/b) / 11.5, which spreads out the logarithmic blow-up at the photon sphere (b_c = 2.598 rs).
 function deflectionLUT(N = 512) {
@@ -821,19 +802,24 @@ function deflectionLUT(N = 512) {
   const t = new THREE.DataTexture(data, N, 1, THREE.RedFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 }
 // what lies beyond the frame: a small cube map round the walker, one face refreshed every other frame while a void is awake
-const cubeRT = new THREE.WebGLCubeRenderTarget(LITE ? 256 : 384, { type: THREE.HalfFloatType, generateMipmaps: false });
-const cubeCam = new THREE.CubeCamera(0.3, 600, cubeRT); let cubeFace = 0, cubeReady = false, cubeTick = 0;
-function renderEnv(needed) {
-  if (!G.env || !needed) return;
-  const px0 = U.uPx.value, ed0 = U.uEdge.value; U.uPx.value = 192; U.uEdge.value = 0.5; garden.grass.visible = false; cubeCam.position.copy(camera.position);
-  const bodyOn = body && body.root.visible; if (bodyOn) body.root.visible = false;   // the probe sits inside your head
-  if (!cubeReady) { cubeCam.update(renderer, scene); cubeReady = true; }
-  else if (cubeTick++ % 2 === 0) { cubeCam.updateMatrixWorld(true); renderer.setRenderTarget(cubeRT, cubeFace); renderer.render(scene, cubeCam.children[cubeFace]); cubeFace = (cubeFace + 1) % 6; }
-  U.uPx.value = px0; U.uEdge.value = ed0; garden.grass.visible = true; if (bodyOn) body.root.visible = true;
+const cubeRT = new THREE.WebGLCubeRenderTarget(LITE ? 256 : 384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+const cubeCam = new THREE.CubeCamera(0.3, 600, cubeRT); let cubeFace = 0, cubeHave = 0, cubeTick = 0;
+function probe(cam, target, face) {   // one face (or, with none named, all six) of the view from somewhere, small: no grass, and not you
+  const px0 = U.uPx.value, ed0 = U.uEdge.value, up = body && body.root.visible; U.uPx.value = 192; U.uEdge.value = 0.5; garden.grass.visible = false; if (up) body.root.visible = false; if (garden.plantModels) garden.plantModels.show(false);
+  if (cam.coordinateSystem !== renderer.coordinateSystem) { cam.coordinateSystem = renderer.coordinateSystem; cam.updateCoordinateSystem(); }   // aims the six cameras
+  cam.updateMatrixWorld(true);
+  if (face == null) cam.update(renderer, scene); else { renderer.setRenderTarget(target, face); renderer.render(scene, cam.children[face]); renderer.setRenderTarget(null); }
+  U.uPx.value = px0; U.uEdge.value = ed0; garden.grass.visible = true; if (up) body.root.visible = true; if (garden.plantModels) garden.plantModels.show(true);
+}
+/** k: how strongly the nearest lens bends what you see from here. The stronger, the oftener the view all round is renewed, a face at a time. */
+function renderEnv(k) {
+  if (!G.env || U.uOut.value > 0.5) return;
+  if (cubeHave >= 6 && ++cubeTick % (k > 0.15 ? 2 : k > 0.05 ? 5 : 12)) return;
+  cubeCam.position.copy(camera.position); probe(cubeCam, cubeRT, cubeFace); cubeFace = (cubeFace + 1) % 6; if (cubeHave < 6) cubeHave++;
 }
 const lensMat = new THREE.ShaderMaterial({
   uniforms: {
-    tScene: { value: rt.texture }, tDepth: { value: rt.depthTexture }, tAO: { value: aoRT2.texture }, uAO: { value: G.ao ? 0.62 : 0 },
+    tScene: { value: rt.texture }, tDepth: { value: rt.depthTexture }, tNear: { value: farRT.texture }, uRes: { value: new THREE.Vector2(bufW, bufH) }, tAO: { value: aoRT2.texture }, uAO: { value: G.ao ? 0.62 : 0 },
     tDefl: { value: deflectionLUT() }, tEnv: { value: cubeRT.texture }, uEnvOn: { value: 0 }, uProj: { value: new THREE.Vector2(1, 1) }, uCamRot: { value: new THREE.Matrix3() },
     uGiant: { value: -1 }, uGiantW: { value: 0 }, uBend: { value: 1 }, uDiskN: { value: new THREE.Vector3(0, 1, 0) }, uDiskCol: { value: new THREE.Vector3(1, 0.7, 0.4) }, uTime: U.uTime,
     uLens: { value: Array.from({ length: MAXV }, () => new THREE.Vector4()) },
@@ -845,7 +831,7 @@ const lensMat = new THREE.ShaderMaterial({
   depthTest: false, depthWrite: false,
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: /* glsl */`
-  uniform sampler2D tScene, tDepth, tAO, tDefl; uniform samplerCube tEnv; uniform float uAO, uEnvOn, uTime, uGiantW, uBend;
+  uniform sampler2D tScene, tDepth, tNear, tAO, tDefl; uniform vec2 uRes; uniform samplerCube tEnv; uniform float uAO, uEnvOn, uTime, uGiantW, uBend;
   uniform vec4 uLens[${MAXV}]; uniform vec4 uLensB[${MAXV}]; uniform vec3 uLensC[${MAXV}];
   uniform float uAspect, uNear, uFar, uDark; uniform vec2 uProj; uniform mat3 uCamRot; uniform vec3 uDiskN, uDiskCol; uniform int uGiant;
   uniform vec4 uWorm; uniform float uWormOn, uWormFlare;
@@ -882,6 +868,17 @@ const lensMat = new THREE.ShaderMaterial({
   float linZ(vec2 uv){ return (uNear*uFar)/(uFar - (uFar - uNear)*texture2D(tDepth, uv).x); }
   float deflect(float x){ return texture2D(tDefl, vec2(clamp(-log(1.0 - x + 1e-5)/11.5, 0.0, 1.0), 0.5)).r; }   // x = b_c / b
   vec2 toUv(vec3 d){ return (d.xy/(-d.z)/uProj)*0.5 + 0.5; }
+  // the picture read where a bent ray lands. Crowded together it is read from its smaller copies, along the way it is squeezed; drawn out, through a
+  // curve (Catmull and Rom's) rather than straight lines, so a stretched edge is a smooth arc and not a staircase
+  vec3 cubic(vec2 uv){ vec2 p = uv*uRes, c = floor(p - 0.5) + 0.5, f = p - c, w0 = f*(-0.5 + f*(1.0 - 0.5*f)), w1 = 1.0 + f*f*(-2.5 + 1.5*f), w2 = f*(0.5 + f*(2.0 - 1.5*f)), w3 = f*f*(-0.5 + 0.5*f), w12 = w1 + w2;
+    vec2 t0 = (c - 1.0)/uRes, t3 = (c + 2.0)/uRes, t12 = (c + w2/w12)/uRes;
+    vec4 a = vec4(textureLod(tScene, vec2(t12.x, t0.y), 0.0).rgb, 1.0)*(w12.x*w0.y) + vec4(textureLod(tScene, vec2(t0.x, t12.y), 0.0).rgb, 1.0)*(w0.x*w12.y) + vec4(textureLod(tScene, t12, 0.0).rgb, 1.0)*(w12.x*w12.y)
+      + vec4(textureLod(tScene, vec2(t3.x, t12.y), 0.0).rgb, 1.0)*(w3.x*w12.y) + vec4(textureLod(tScene, vec2(t12.x, t3.y), 0.0).rgb, 1.0)*(w12.x*w3.y);
+    return max(a.rgb/a.a, vec3(0.0)); }
+  vec3 envAt(vec3 d){ return textureLod(tEnv, d, 1.0).rgb; }                  // (never the smallest copies: where the view is squeezed hardest those are one flat colour)
+  vec3 seen(vec2 uv, vec2 dx, vec2 dy){ float lx = length(dx*uRes), ly = length(dy*uRes), m = max(lx, ly);
+    if (m < 1.0) return cubic(uv);
+    return textureGrad(tScene, uv, dx*min(1.0, 14.0/max(lx, 1e-4)), dy*min(1.0, 14.0/max(ly, 1e-4))).rgb; }
   // The giant's accretion disk, seen along a real light path. In the plane of the ray and the hole, u = 1/r obeys u'' + u = (3/2) rs u^2;
   // step it round the hole and catch each crossing of the disk's plane. Light from the far side arrives bent over the top and under the bottom.
   vec4 traceDisk(vec3 v, vec3 h, float D, float rs, float bc){
@@ -923,47 +920,48 @@ const lensMat = new THREE.ShaderMaterial({
       bool giant = (i == uGiant) && uGiantW > 0.01;
       float behind = smoothstep(D - bc*(giant ? 2.8 : 1.2), D + bc*0.4, pdist);
       if(behind <= 0.0) continue;                                       // this pixel shows something in front of the hole
-      float ct = dot(v, h); if (ct <= 0.0) continue;
-      float st = sqrt(max(1.0 - ct*ct, 0.0)), b = D*st, x = bc/max(b, 1e-5);
-      if (giant && b < bc*2.9) { vec4 dk = traceDisk(v, h, D, bc/2.598, bc)*behind; disk.rgb += (1.0 - disk.a)*dk.rgb; disk.a += (1.0 - disk.a)*dk.a; }
-      shade *= 1.0 - smoothstep(0.975, 1.0, x)*behind;
+      float ct = dot(v, h); if (ct <= -0.98) continue;
+      float st = sqrt(max(1.0 - ct*ct, 0.0)), b = D*st, x = bc/max(b, 1e-5); if (ct < 0.0) x = min(x, 0.6);
+      if (giant && ct > 0.0 && b < bc*2.9) { vec4 dk = traceDisk(v, h, D, bc/2.598, bc)*behind; disk.rgb += (1.0 - disk.a)*dk.rgb; disk.a += (1.0 - disk.a)*dk.a; }
+      if (ct > 0.0) shade *= 1.0 - smoothstep(0.975, 1.0, x)*behind;
       if (x < 0.006 || x >= 1.0) continue;
-      float al = deflect(x)*smoothstep(0.006, 0.02, x)*behind*uBend;
+      float al = mix(0.77*x, deflect(x), smoothstep(-0.1, 0.35, ct))*0.5*(1.0 + ct)*smoothstep(0.006, 0.02, x)*behind*uBend;   // (1 + cos)/2: the light has come only part of the way past it when it reaches you, and the bend fades to nothing behind
       vec3 e = normalize(h - v*ct);                                      // toward the hole, at right angles to the line of sight
       vec3 d1 = v*cos(al) + e*sin(al); float f = 1.0;                    // a source not far behind the hole is displaced less (thin-lens factor D_ls / D_s)
-      if (d1.z < -0.05) { vec2 u1 = toUv(d1); if (u1.x > 0.0 && u1.x < 1.0 && u1.y > 0.0 && u1.y < 1.0) { float ds = linZ(u1)/max(-d1.z, 1e-3); f = clamp((ds - D)/max(ds, 1e-3), 0.0, 1.0); } }
+      if (d1.z < -0.05) { vec2 u1 = toUv(d1), o1 = max(abs(u1 - 0.5) - 0.5, 0.0); f = mix(clamp(1.0 - D*texture2D(tNear, clamp(u1, 0.0, 1.0)).r, 0.0, 1.0), 1.0, smoothstep(0.0, 0.25, max(o1.x, o1.y))); }
       al *= mix(f, 1.0, smoothstep(0.5, 1.4, al));
+      al *= mix(smoothstep(0.0, 0.12, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y))), 1.0, max(uEnvOn, smoothstep(0.15, 0.5, al)));   // with no picture of what lies outside the frame, a slight bend is let go toward its edge
       v = normalize(v*cos(al) + e*sin(al)); bent = max(bent, al);
-      ringc += uLensC[i]*exp(-pow((x - 0.962)/0.016, 2.0))*0.1*uLensB[i].y*behind;
+      if (ct > 0.0) ringc += uLensC[i]*exp(-pow((x - 0.962)/0.016, 2.0))*0.1*uLensB[i].y*behind;
     }
-    vec3 col; vec2 uvS = vUv;
+    vec3 col; vec2 uvS = vUv, u2 = bent < 1e-4 ? vUv : toUv(v), gx = dFdx(u2), gy = dFdy(u2);
     if (bent < 1e-4) col = texture2D(tScene, vUv).rgb;
     else {
-      vec2 u2 = toUv(v); float inside = step(0.05, -v.z)*smoothstep(0.0, 0.06, min(min(u2.x, 1.0 - u2.x), min(u2.y, 1.0 - u2.y)));
-      uvS = clamp(u2, 0.0, 1.0);
-      vec3 beyond = uEnvOn > 0.5 ? textureCube(tEnv, uCamRot*v).rgb : texture2D(tScene, 1.0 - abs(1.0 - abs(u2))).rgb*step(0.0, -v.z);   // light from outside the frame
-      col = mix(beyond, texture2D(tScene, uvS).rgb, inside);
+      vec2 ov = abs(u2 - 0.5) - 0.5; float inside = step(0.05, -v.z)*(1.0 - smoothstep(0.025, 0.07, max(ov.x, ov.y)));
+      uvS = 1.0 - abs(1.0 - abs(u2)); uvS = clamp(uvS, 0.0, 1.0);
+      vec3 beyond = uEnvOn > 0.5 ? envAt(uCamRot*v) : texture2D(tScene, 1.0 - abs(1.0 - abs(u2))).rgb*step(0.0, -v.z);   // light from outside the frame
+      col = inside > 0.0 ? mix(beyond, seen(uvS, gx, gy), inside) : beyond;
     }
     if (uAO > 0.0) { float lum = max(col.r, max(col.g, col.b)); col *= mix(mix(1.0, texture2D(tAO, uvS).r, uAO), 1.0, smoothstep(0.9, 2.8, lum)); }   // lights and glows are not occluded
     if (uWormOn > 0.5) {
-      float Dw = length(uWorm.xyz), a = uWorm.w; vec3 hw = uWorm.xyz/Dw; float ct = dot(v0, hw);
+      float Dw = length(uWorm.xyz), a = uWorm.w; vec3 hw = uWorm.xyz/Dw; float ct = dot(v, hw);                  // (v, not the eye's own ray: what the holes have bent already comes here bent)
       if (ct > 0.0) {
         float st = sqrt(max(1.0 - ct*ct, 0.0)), b = Dw*st, reach = a*5.0;
         if (b < reach && pdist > Dw - a) {                                     // nothing standing between you and it
-          vec3 e = normalize(hw - v0*ct + 1e-6), wc;
+          vec3 e = normalize(hw - v*ct + 1e-6), wc;
           if (b < a) {
-            float x = b/a, al = wormBend(x); wc = farSide(uCamRot*normalize(v0*cos(al) - e*sin(al)));
+            float x = b/a, al = wormBend(x); wc = farSide(uCamRot*normalize(v*cos(al) - e*sin(al)));
             // something coming through: the far portal flares, and pieces stream up the throat toward you, out from the middle
             vec3 bx = normalize(cross(hw, vec3(0.0, 1.0, 0.0)) + 1e-5), by = cross(bx, hw); float th = atan(dot(e, by), dot(e, bx)), lane = floor(th*14.0/6.2832);
             float sp = fract(sin(lane*91.7)*437.5), streak = smoothstep(0.86, 1.0, sin((x*3.0 - uTime*(2.0 + 2.0*sp) + sp*7.0)*6.2832)*0.5 + 0.5)*step(0.55, fract(sp*13.1));
             wc += (vec3(0.6, 0.35, 1.0)*0.5*(1.0 - x) + vec3(1.0, 0.9, 0.75)*streak*x*x*1.5)*uWormFlare;
           }
           else {
-            float al = wormBend(a/b)*smoothstep(reach, reach*0.55, b); vec3 d1 = normalize(v0*cos(al) + e*sin(al)), dw = uCamRot*d1;
+            float al = wormBend(a/b)*smoothstep(reach, reach*0.55, b); vec3 d1 = normalize(v*cos(al) + e*sin(al)), dw = uCamRot*d1;
             vec3 fallback = mix(texture2D(tScene, vec2(0.5, 0.06)).rgb, texture2D(tScene, vec2(0.5, 0.97)).rgb, smoothstep(-0.12, 0.12, dw.y));   // light from behind you
-            vec2 u1 = toUv(d1); float on = step(0.05, -d1.z)*smoothstep(0.0, 0.05, min(min(u1.x, 1.0 - u1.x), min(u1.y, 1.0 - u1.y)));
-            vec3 off = uEnvOn > 0.5 ? textureCube(tEnv, dw).rgb : fallback;
-            wc = mix(off, texture2D(tScene, clamp(u1, 0.0, 1.0)).rgb, on);
+            vec2 u1 = toUv(d1); vec2 o1 = abs(u1 - 0.5) - 0.5; float on = step(0.05, -d1.z)*(1.0 - smoothstep(0.02, 0.06, max(o1.x, o1.y)));
+            vec3 off = uEnvOn > 0.5 ? envAt(dw) : fallback;
+            wc = on > 0.0 ? mix(off, textureLod(tScene, clamp(1.0 - abs(1.0 - abs(u1)), 0.0, 1.0), 0.0).rgb, on) : off;
           }
           col = mix(col, wc, smoothstep(reach, reach*0.9, b));
         }
@@ -973,25 +971,32 @@ const lensMat = new THREE.ShaderMaterial({
     float vig = smoothstep(0.3, 1.1, length((vUv - 0.5)*vec2(uAspect, 1.0))*1.25);
     col *= 1.0 - vig*(0.3 + 0.6*uDark);
     if (!(col.r == col.r && col.g == col.g && col.b == col.b)) col = vec3(0.0);   // one not-a-number pixel would be spread by the bloom into a black block
-    gl_FragColor = vec4(clamp(col, 0.0, 500.0), 1.0);
+    gl_FragColor = vec4(clamp(col, 0.0, 500.0), smoothstep(0.002, 0.02, bent));   // alpha: how much this pixel was bent (the last pass smooths the edges there)
   }`,
 });
 const composer = new EffectComposer(renderer);
 composer.addPass(new ShaderPass(lensMat));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.5, 0.62);
+const bloom = new Glow(0.75, 0.5, 0.62);
 composer.addPass(bloom);
 // after bloom, black the shadows again so glare from a bright sky can't wash them grey
 const holeMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: rt.depthTexture }, uLens: lensMat.uniforms.uLens, uLensB: lensMat.uniforms.uLensB, uAspect: lensMat.uniforms.uAspect, uNear: lensMat.uniforms.uNear, uFar: lensMat.uniforms.uFar, uSkip: { value: -1 }, uExpose: { value: 1 }, uLook: { value: new THREE.Vector3(1.2, 1.25, 1) } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: rt.depthTexture }, uLens: lensMat.uniforms.uLens, uLensB: lensMat.uniforms.uLensB, uAspect: lensMat.uniforms.uAspect, uNear: lensMat.uniforms.uNear, uFar: lensMat.uniforms.uFar, uSkip: { value: -1 }, uPx: { value: new THREE.Vector2(1 / bufW, 1 / bufH) }, uExpose: { value: 1 }, uLook: { value: new THREE.Vector3(1.2, 1.25, 1) } },
   depthTest: false, depthWrite: false,
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: FINISH_GLSL + `uniform float uExpose; uniform vec3 uLook; uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec4 uLens[${MAXV}]; uniform vec4 uLensB[${MAXV}]; uniform float uAspect, uNear, uFar; uniform int uSkip; varying vec2 vUv;
+  fragmentShader: FINISH_GLSL + `uniform float uExpose; uniform vec3 uLook; uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec4 uLens[${MAXV}]; uniform vec4 uLensB[${MAXV}]; uniform float uAspect, uNear, uFar; uniform int uSkip; uniform vec2 uPx; varying vec2 vUv;
+    // an edge the multisampling could not reach (one made by the lens, or a very bright thing against the dark) is found by eye, as it will look, and smoothed along its own direction
+    vec3 eye(vec2 p){ vec3 c = texture2D(tDiffuse, p).rgb; return c / (1.0 + uExpose * max(c.r, max(c.g, c.b))); }
+    float lu(vec3 c){ return sqrt(dot(c, vec3(0.299, 0.587, 0.114)) * uExpose); }
+    vec3 smoothEdge(vec2 p, vec3 m){ float a = lu(eye(p + vec2(-1.0, 1.0) * uPx)), b = lu(eye(p + vec2(1.0, 1.0) * uPx)), c = lu(eye(p + vec2(-1.0, -1.0) * uPx)), d = lu(eye(p + vec2(1.0, -1.0) * uPx)), l = lu(m), lo = min(l, min(min(a, b), min(c, d))), hi = max(l, max(max(a, b), max(c, d)));
+      if (hi - lo < max(0.035, hi * 0.14)) return m;
+      vec2 g = vec2((c + d) - (a + b), (a + c) - (b + d)); g = clamp(g / (min(abs(g.x), abs(g.y)) + max((a + b + c + d) * 0.03, 0.008)), -7.0, 7.0) * uPx;
+      vec3 A = 0.5 * (eye(p - g / 6.0) + eye(p + g / 6.0)), B = 0.5 * A + 0.25 * (eye(p - g * 0.5) + eye(p + g * 0.5)); float lb = lu(B); return lb < lo || lb > hi ? A : B; }
     void main(){
       float dz = texture2D(tDepth, vUv).x, pz = -(uNear*uFar)/((uFar - uNear)*dz - uFar), shade = 1.0;
       for(int i=0;i<${MAXV};i++){ vec4 L = uLens[i]; if(L.z <= 0.0 || i == uSkip) continue; float wR = uLensB[i].x;
         float behind = smoothstep(L.w - wR*1.2, L.w + wR*0.4, pz); vec2 d = vUv - L.xy; d.x *= uAspect;
         shade *= 1.0 - (1.0 - smoothstep(L.z*0.8, L.z*0.99, length(d))) * behind; }
-      vec3 c = texture2D(tDiffuse, vUv).rgb * shade;
+      vec3 m = eye(vUv), c = mix(m, smoothEdge(vUv, m), max(0.75, texture2D(tDiffuse, vUv).a)); c = c / max(1.0 - uExpose * max(c.r, max(c.g, c.b)), 1e-3) * shade;
       c = finish(c, uExpose, uLook);
       gl_FragColor = vec4(c + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0, 1.0);   // dithered: no bands in a dark sky
     }`,
@@ -1001,9 +1006,8 @@ const finishPass = new ShaderPass(holeMat); composer.addPass(finishPass);
 function onResize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-  bloom.resolution.set(innerWidth / 2, innerHeight / 2);
   garden.brook.setSize(innerHeight);
-  makeRT(); lensMat.uniforms.tScene.value = rt.texture; lensMat.uniforms.tDepth.value = rt.depthTexture; lensMat.uniforms.tAO.value = aoRT2.texture; holeMat.uniforms.tDepth.value = rt.depthTexture;
+  makeRT(); lensMat.uniforms.tScene.value = rt.texture; lensMat.uniforms.tDepth.value = rt.depthTexture; lensMat.uniforms.tNear.value = farRT.texture; lensMat.uniforms.uRes.value.set(bufW, bufH); holeMat.uniforms.uPx.value.set(1 / bufW, 1 / bufH); lensMat.uniforms.tAO.value = aoRT2.texture; holeMat.uniforms.tDepth.value = rt.depthTexture;
 }
 addEventListener('resize', onResize);
 
@@ -1624,13 +1628,13 @@ function applyTimeOfDay() {
     if (sy <= -0.03) U.uSun.value.copy(U.uKeyCol.value).multiplyScalar(Math.max(lightDir.y, 0) / Math.PI * 1.3); }
   U.uNebG.value = (1 - 0.68 * day) * (1 - 0.9 * WX.over); envSkyMat.uniforms.uNebG.value = U.uNebG.value * (1 - 0.55 * (1 - day));   // (the light it casts directly is not counted again in the light from all round)
   { const mup = sstep(-0.02, 0.15, SKY.moon.y); moonLight.intensity = 0.5 * (1 - day) * Math.pow(SKY.moonLit, 1.3) * mup * S.moon * dim; }
-  hemi.intensity = 0.05 + 0.3 * (1 - day);
+  hemi.intensity = 0.62 + 0.55 * (1 - day) - 0.2 * WX.over * day; hemi.color.copy(HEMI_N).lerp(HEMI_D, day); hemi.groundColor.copy(HEMI_NG).lerp(HEMI_DG, day);   // so what faces away from the light is dim, not black
   U.uFogColor.value.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(FOG_TWI, twi * 0.5 * (1 - day * 0.6));
   U.uFogColor.value.lerp(_fogGrey.setRGB(0.34, 0.36, 0.39).multiplyScalar(0.03 + 0.97 * day), WX.over * 0.85);
   U.uLightGain.value = (1 - 0.45 * sstep(0.12, 0.5, sy)) * S.exhibit;   // the exhibit's lights stay up until the sun is well clear of the wall
   U.uStarGain.value = Math.max((1 - day) ** 3, 0.3) * (1 - WX.over);   // the brighter stars stay out by day, through the thin air overhead
   MOON_DIR.copy(SKY.moon); U.uMoonDir.value.copy(SKY.moon);
-  moon.visible = SKY.moon.y > -0.02 && WX.over < 0.7; moonHalo.visible = moon.visible && day < 0.6;
+  moon.visible = SKY.moon.y > -0.02 && WX.over < 0.7;
   scene.fog.color.copy(U.uFogColor.value);
   refreshEnv(`${Math.round(sy * 80)}|${Math.round(day * 20)}|${Math.round(twi * 10)}|${Math.round(WX.over * 4)}`, clock.elapsedTime);
   renderer.toneMappingExposure = (1.05 + 0.12 * day) * S.exposure;   // (for what still draws straight to the screen: the film's own shots)
@@ -1836,7 +1840,7 @@ function applyGfx(k) {
   if (!k || k === 'refl') garden.setReflScale(G.refl);
   if (!k || k === 'bloom') bloom.enabled = G.bloom;
   if (!k || k === 'precip') precip.setDensity(G.precip / 1.5);
-  if (!k || k === 'env') cubeReady = false;
+  if (!k || k === 'env') cubeHave = 0;
   if (!k || k === 'adaptive') prAt = 0;
 }
 function gset(k, v) { G[k] = v; G.preset = 'custom'; saveGfx(G); applyGfx(k); for (const id of ['gfxPreset', 'gfxPending']) drawer && drawer.sync(id); }
@@ -1876,7 +1880,7 @@ drawer = createDrawer({
 // your garden kept online, and a room's (worlds.js; ?noworlds keeps to this browser only)
 // guns (arms.js): from the Shred Hole's Arsenal, through the wormhole
 { let trunkList = null;
-  arms = createArms({ scene, camera, heightAt, blocked: (x, z) => garden.blocked(x, z), walling, body,
+  arms = createArms({ scene, camera, std: garden.P.std, oak: assets.models.bridge || null, heightAt, blocked: (x, z) => garden.blocked(x, z), walling, body,
     trees: () => { if (!trunkList) trunkList = garden.trees.map(T => ({ x: T.x, z: T.z, r: T.r, gy: T.gy, top: T.cy + T.B }));
       const mine = garden.arbor ? garden.arbor.trees.map(t => ({ x: t.x, z: t.z, r: t.S.r, gy: t.gy, top: t.H, id: t.id })) : []; return mine.length ? trunkList.concat(mine) : trunkList; },
     arborTree: id => { const t = garden.arbor && garden.arbor.trees.find(t => t.id === id); return t && { wood: t.wood, leaves: t.leaves, x: t.x, z: t.z, gy: t.gy, H: t.H }; },
@@ -1887,10 +1891,10 @@ drawer = createDrawer({
     audio: () => A, hint: (t, ms) => setHint(t, ms), players: () => window.__fakePlayers || (multi && multi.inRoom ? multi.players() : []),   // (__fakePlayers, __sent: tests)
     send: m => { if (window.__sent) window.__sent.push(m); if (multi && multi.inRoom) multi.event(m); }, myId: () => multi ? multi.myId : '', nameOf: id => multi ? multi.nameOf(id) : '',
     heapSpot: () => ({ x: junk.heap.x, z: junk.heap.z }), crateSpots: QS.has('nocrate') ? null : () => [   // crates of guns (arms.js): the whole arsenal just inside the gate, and a kind each out in the field
-      { x: layout.gate.x + 1.9, z: layout.start.z - 2.3, yaw: 0.35, name: 'crate' },
-      { x: -23.6, z: -43.4, yaw: -0.6, name: 'marksman’s crate', guns: ['csass', 'm7', 'hk416'], color: 0x5f6a48 },      // under one of the tallest trees: up it, and look out
-      { x: 46.2, z: 11.6, yaw: 1.1, name: 'heavy crate', guns: ['m250', 'ng7', 'x95'], color: 0x4b5560 },                // by the wormhole's clearing
-      { x: -44, z: 10, yaw: 2.3, name: 'close-quarters crate', guns: ['m1014', 'mp7', 'm18', 'g17'], color: 0x7a4632 },  // out west, in the long grass
+      { x: layout.gate.x + 1.9, z: layout.start.z - 2.3, yaw: 0.35, name: 'crate', stencil: 'arms' },
+      { x: -23.6, z: -43.4, yaw: -0.6, name: 'marksman’s crate', stencil: 'long range', guns: ['csass', 'm7', 'hk416'], color: 0x5f6a48 },      // under one of the tallest trees: up it, and look out
+      { x: 46.2, z: 11.6, yaw: 1.1, name: 'heavy crate', stencil: 'heavy', guns: ['m250', 'ng7', 'x95'], color: 0x4b5560 },                // by the wormhole's clearing
+      { x: -44, z: 10, yaw: 2.3, name: 'close-quarters crate', stencil: 'close range', guns: ['m1014', 'mp7', 'm18', 'g17'], color: 0x7a4632 },  // out west, in the long grass
     ],
     respawn: () => { player.set(layout.start.x, 1.65, layout.start.z); jumpY = 0; jumpV = 0; climb = null; offV = null; setStance(0, true); },
     kick: (dp, dy) => { pitch = Math.min(1.45, pitch + dp); yaw += dy; }, canBeShot: () => S.canBeShot !== false,
@@ -2077,7 +2081,6 @@ function update(dt, t) {
     starsObj.matrix.copy(_skyM).setPosition(camera.position); starsObj.matrixWorldNeedsUpdate = true; U.uLimit.value = S.limit;
     const r = 420 * Math.tan(SKY.moonRadius) * S.moonSize;
     moon.position.copy(camera.position).addScaledVector(SKY.moon, 420); moon.scale.setScalar(r); moon.up.copy(U.uGalN.value); moon.lookAt(camera.position);
-    moonHalo.position.copy(moon.position); moonHalo.scale.setScalar(r * 9); moonHalo.material.opacity = 0.55 * SKY.moonLit * (1 - U.uDay.value) * (1 - 0.8 * WX.cloud);
   }
   stepWeather(dt, t);
   U.uGust.value = WX.gusts * (0.5 + 0.5 * Math.sin(t * 0.31) * Math.sin(t * 0.17 + 1.0)); U.uWind.value = WX.wind; U.uWindDir.value.set(WX.dirX, WX.dirZ); U.uCloud.value = WX.cloud; U.uOver.value = WX.over;
@@ -2161,12 +2164,13 @@ function frame(once) {
   if (body) body.pass('mirror');   // a view from outside sees your helmet; you, inside it, don't
   garden.preRender(camera, bufW, bufH);
   if (body) body.pass(U.uOut.value > 0.03 || selfView || filmCam ? 'mirror' : 'eye');
-  { let need = false; for (const v of voidSlots) if (v && v.wake > 0.08 && v.pos.distanceTo(camera.position) < 45) need = true;
-    if (junk.hole.distanceTo(camera.position) < 45) need = true;
-    renderEnv(need); lensMat.uniforms.uEnvOn.value = G.env && cubeReady && need ? 1 : 0; }
+  { let k = 1.6 * junk.throat / Math.max(junk.hole.distanceTo(camera.position), 1);
+    for (const v of voidSlots) if (v) k = Math.max(k, v.R / Math.max(v.pos.distanceTo(camera.position), 0.4) * (v.wake > 0.08 ? 2 : 1));
+    glass.update(camera.position, probe, U.uOut.value); renderEnv(k);
+    lensMat.uniforms.tEnv.value = G.env || !glass.rt ? cubeRT.texture : glass.rt.texture; lensMat.uniforms.uEnvOn.value = (G.env ? cubeHave >= 6 : glass.ready) ? 1 : 0; }   // (a plainer machine borrows the view the glass globes keep)
   renderer.shadowMap.needsUpdate = true; precip.group.visible = U.uOut.value < 0.05;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
-  renderAO();
+  renderAO(); renderFar();
   renderer.setRenderTarget(null);
   composer.render(dt);
   fpsS = fpsS * 0.94 + 0.06 / Math.max(rawDt, 1e-3);
@@ -2374,7 +2378,7 @@ window.__umbra = { // debug handle
   get audio() { return A; }, initAudio, birdPerch,
   walling, beginStint, orbit, space(on, at) { setSpaceView(on); if (at != null) spaceT = at; },
   startAudio() { initAudio(); return { ctx: !!A.ctx, meadow: !!A.meadow, tone: !!A.tone }; },
-  uniforms: U, BROOK, junk, planter, camera,
+  uniforms: U, BROOK, junk, planter, camera, scene, glass, get rt() { return rt; }, refreshGlass(n = 6) { for (let i = 0; i < n; i++) glass.update(camera.position, probe, 0, true); return glass.ready; }, refreshEnv() { cubeHave = 0; for (let i = 0; i < 6; i++) renderEnv(1); return cubeHave; },
   multi,
   selfie(on, ang = 2.5, dist = 3.4) { selfView = !!on; selfAng = ang; selfDist = dist; },
   /** For tests: run n frames at a fixed step, capturing the canvas every k-th (data URLs). */

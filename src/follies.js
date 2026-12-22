@@ -119,17 +119,19 @@ export function fallMaterial(U, COMMON) {
     fragmentShader: COMMON + `uniform vec3 uKeyCol; uniform vec3 uKeyDir; uniform float uExhibit; varying vec2 vUv; varying vec3 vW; varying vec3 vN;
 float wn(vec2 p, float per){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = mod(i.x, per), b = mod(i.x + 1.0, per); return mix(mix(hash(vec2(a, i.y)), hash(vec2(b, i.y)), f.x), mix(hash(vec2(a, i.y + 1.0)), hash(vec2(b, i.y + 1.0)), f.x), f.y); }
 void main(){
-  float d = vUv.y, x = vUv.x, t = uTime;                               // d: metres fallen
-  float v = 1.2 + 2.4 * sqrt(d);                                         // it gathers speed
-  float wob = (wn(vec2(x * 7.0, d * 1.3 - t * 0.6), 7.0 * 64.0) - 0.5) * 0.16;
-  float a = wn(vec2((x + wob * 0.10) * 26.0, d * 1.1 - t * v * 0.55), 26.0 * 64.0), b = wn(vec2((x + wob * 0.06) * 71.0, d * 2.6 - t * v * 0.9), 71.0 * 64.0), c = wn(vec2(x * 170.0, d * 8.0 - t * v * 2.2), 170.0 * 64.0);
-  float fx = fwidth(vUv.x), ka = 1.0 - smoothstep(0.012, 0.045, fx), kb = 1.0 - smoothstep(0.005, 0.018, fx), kc = 1.0 - smoothstep(0.002, 0.007, fx);   // threads too fine for a pixel are averaged, not sparkled
-  a = mix(0.5, a, ka); b = mix(0.5, b, kb); c = mix(0.5, c, kc);
-  float th = a * 0.52 + b * 0.34 + c * 0.14, cut = mix(0.40, 0.55, smoothstep(0.0, 0.9, d)), soft = mix(0.42, 0.17, kb);   // a film at the lip, threads below, beads at the end
-  float s = smoothstep(cut - (soft - 0.17) * 0.5, cut + soft, th), film = (1.0 - smoothstep(0.02, 0.22, d)) * 0.55; s = max(s * mix(1.0, 0.55 + 0.45 * smoothstep(0.35, 0.6, c), smoothstep(0.3, 1.1, d)), film * (0.6 + 0.4 * b));
-  vec3 V = normalize(cameraPosition - vW), N = normalize(vN + vec3(a - 0.5, 0.0, b - 0.5) * 1.6), H = normalize(uKeyDir + V); if (dot(N, V) < 0.0) N = -N;
-  float fr = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 4.0), Ld = drainAt(vW);
-  vec3 lit = uAmb * 1.7 + uKeyCol * (0.22 + 0.5 * pow(max(dot(-V, uKeyDir), 0.0), 3.0)) + exhAt(vW, vec3(0.0, 1.0, 0.0)) * uExhibit * uLightGain * 0.6 + exhAt(vW, -V) * uExhibit * uLightGain * 0.6;
-  vec3 col = vec3(0.80, 0.90, 0.95) * lit + uKeyCol * pow(max(dot(N, H), 0.0), 60.0) * 2.2 * s; float al = clamp(s * (0.30 + 0.5 * fr) + film * 0.12, 0.0, 0.85);
+  float d = max(vUv.y, 0.0), x = vUv.x, v = sqrt(0.30 + 19.6 * d), tau = (v - 0.55) / 9.8, s = tau - mod(uTime, 512.0);   // metres fallen (never below nothing: at an edge a smoothed picture reads a hair past it); how fast, after how long; and so when this water left the lip
+  // where the sheet is thick or thin is settled at the lip, and each part keeps it as it falls: so the pattern is laid out by the time of leaving, and is drawn out as the water gathers speed
+  float wob = (wn(vec2(x * 5.0, s * 1.6), 20.0) - 0.5) * 0.09 * smoothstep(0.0, 0.6, d);
+  vec2 pa = vec2((x + wob) * 21.0, s * 2.1), pb = vec2((x + wob * 0.6) * 62.0, s * 4.6), pc = vec2((x + wob * 0.3) * 168.0, s * 21.0);
+  float fx = fwidth(vUv.x), fs = fwidth(vUv.y) / v, ka = 1.0 - smoothstep(0.014, 0.05, fx), kb = 1.0 - smoothstep(0.005, 0.017, fx), kc = (1.0 - smoothstep(0.002, 0.006, fx)) * (1.0 - smoothstep(0.012, 0.04, fs));   // threads too fine for a pixel are averaged, not sparkled
+  float a = mix(0.5, wn(pa, 84.0), ka), b = mix(0.5, wn(pb, 248.0), kb), c = mix(0.5, wn(pc, 672.0), kc), b2 = mix(0.5, wn(pb + vec2(0.35, 0.0), 248.0), kb);
+  float tear = smoothstep(0.10, 1.05, d), th = a * 0.50 + b * 0.36 + c * 0.14, cut = mix(0.20, 0.53, tear), soft = mix(0.5, 0.20, kb * (0.4 + 0.6 * tear));      // whole at the lip; torn into threads further down
+  float k = smoothstep(cut - (soft - 0.20) * 0.5, cut + soft, th); k *= mix(1.0, 0.45 + 0.55 * smoothstep(0.30, 0.62, c), tear * kc);                                   // and the threads into beads
+  float lip = 1.0 - smoothstep(0.0, 0.16, d);
+  vec3 Nf = normalize(vN), Tn = normalize(vec3(-Nf.z, 0.0, Nf.x) + 1e-5), V = normalize(cameraPosition - vW), N = normalize(Nf + Tn * (b2 - b) * 3.2 + vec3(0.0, (a - 0.5) * 0.35, 0.0)); if (dot(N, V) < 0.0) N = -N; vec3 H = normalize(uKeyDir + V);
+  float fr = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 4.0), Ld = drainAt(vW);
+  vec3 lit = uAmb * 1.7 + uKeyCol * (0.17 + 0.16 * max(dot(N, uKeyDir), 0.0) + 0.55 * pow(max(dot(-V, uKeyDir), 0.0), 4.0)) + (exhAt(vW, vec3(0.0, 1.0, 0.0)) + exhAt(vW, -V)) * uExhibit * uLightGain * 0.6;   // brightest looking through it at the sun
+  vec3 col = mix(vec3(0.66, 0.80, 0.86), vec3(0.90, 0.95, 0.98), tear) * lit * (0.7 + 0.6 * b) + uKeyCol * pow(max(dot(N, H), 0.0), 90.0) * 1.6;
+  float al = clamp(k * mix(0.16, 0.44, tear) + fr * 0.30 * k + lip * 0.10, 0.0, 0.8);
   col = gshift(col * mix(1.0, Ld, 0.9), vW); gl_FragColor = vec4(mix(uFogColor, col, fogF(distance(cameraPosition, vW))), al); }` }); }
 export { heightAt };

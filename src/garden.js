@@ -278,7 +278,11 @@ vec3 gNw = inverseTransformDirection(normal, viewMatrix), gVw = normalize(camera
     #ifdef TRANSLUCENT
     exh += lvS.rgb * vec3(0.8, 1.0, 0.45) * lvFace(lvS.a, lvD, -gNw) * 0.55;
     #endif
+    #ifdef TRANSLUCENT
+    exh = mix(vec3(dot(exh, vec3(0.3, 0.6, 0.1))), exh, 0.52) * mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.80) * uExhibit * uLightGain;   // the eye allows for the colour of the lamp: a leaf by pink light is still seen as green, only a quieter green
+    #else
     exh *= diffuseColor.rgb * uExhibit * uLightGain;
+    #endif
     #ifdef STANDARD
     float gl = 1.0 - roughnessFactor; if (gl > 0.25) { float dl0 = length(lvD); vec3 hv = normalize(gVw + lvD / max(dl0, 1e-5));   // and a glint of them in anything polished or wet
       exh += lvS.rgb * (dl0 / lvS.a) * pow(max(dot(gNw, hv), 0.0), mix(12.0, 220.0, gl * gl)) * gl * gl * mix(0.05, 0.35, metalnessFactor + 0.2 * gl) * uExhibit * uLightGain; }
@@ -319,7 +323,7 @@ objectNormal = normalize(vec3(-4.0 * aShape.x * position.x, 1.0, -4.0 * aShape.x
       sh.vertexShader = v;
       if (!o.depth) {
         let f = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FHEAD).replace('#include <opaque_fragment>', FDRAIN + '\n#include <opaque_fragment>');
-        f = f.replace('#include <lights_physical_fragment>', FWEATHER + '\n#include <lights_physical_fragment>');
+        f = f.replace('#include <lights_physical_fragment>', FWEATHER + '\n#include <lights_physical_fragment>\n#ifdef TRANSLUCENT\nmaterial.specularColor *= 0.42;   // a leaf is not lacquered\n#endif');
         // the packed kind of facing map (tools/build_ground.py) keeps height where a normal map keeps z: work z out
         if (o.packN) f = f.replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/vec3 mapN = texture2D\( normalMap, vNormalMapUv \)\.xyz \* 2\.0 - 1\.0;/, 'vec3 mapN; mapN.xy = texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0; mapN.z = sqrt(max(0.05, 1.0 - dot(mapN.xy, mapN.xy)));'));
         if (o.grow) f = f.replace('#include <color_fragment>', '#include <color_fragment>\n' + GTINT);
@@ -481,7 +485,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   const MASKUV = `vec2 muv = vec2((gq.x - (${MAP.x0.toFixed(1)})) / ${MAP.s.toFixed(1)}, 1.0 - (gq.y - (${MAP.z0.toFixed(1)})) / ${MAP.s.toFixed(1)}); bool mout = muv.x < 0.0 || muv.y < 0.0 || muv.x > 1.0 || muv.y > 1.0;`;
 
   // ---------------------------------------------------------------- the ground and the grass on it (ground.js)
-  const { ground, groundMat, grass } = createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale });
+  const { ground, groundMat, bankMat, grass } = createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale });
 
   // ---------------------------------------------------------------- plants: scanned leaf atlas, painted flower atlas, 3D showpiece flowers
   const CELL = lite ? 224 : 320, PAD = lite ? 6 : 8, SUPER = lite ? 1 : 2;   // one cell per flowering species, about 120 of them
@@ -525,7 +529,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   }
   const TYPES = Object.keys(GEOS);
   // every plant (and tree) has its own clock; instances carry the index of the plant they belong to
-  const PT = { k: [], x: [], y: [], z: [], bx: [], by: [], bz: [], tau: [], planted: [], own: [], crowd: [], gone: [] }, pgrid = new Map();
+  const PT = { k: [], x: [], y: [], z: [], bx: [], by: [], bz: [], tau: [], planted: [], own: [], crowd: [], gone: [], bare: new Set() }, pgrid = new Map();
   let curPid = 0, baseAge = 3;
   function registerPlant(k, x, y, z, bx = x, by = y, bz = z) {
     const i = PT.k.length; PT.k.push(k); PT.x.push(x); PT.y.push(y); PT.z.push(z); PT.bx.push(bx); PT.by.push(by); PT.bz.push(bz); PT.tau.push(0); PT.planted.push(0); PT.own.push(0); PT.crowd.push(1); PT.gone.push(0);
@@ -667,6 +671,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   const clipped = (k, color, roughness) => P.std({ map: TX['hedge_' + k], normalMap: TX['hedge_' + k + '_n'], roughness, color, vertexColors: true }, { key: 'clip', tri: { arm: one, scale: 1 / 0.36, moss: 0 }, extra: sh => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 { float ha = vnoise(vWPos.xz * 1.6 + vWPos.y * 1.1), hb = vnoise(vWPos.xz * 6.3 - vWPos.y * 5.1); diffuseColor.rgb *= 0.70 + 0.40 * ha + 0.24 * hb;
+  vec3 big = texture2D(map, tux * 0.31 + 0.37).rgb * tbw.x + texture2D(map, tuy * 0.31 + 0.11).rgb * tbw.y + texture2D(map, tuz * 0.31 + 0.73).rgb * tbw.z; diffuseColor.rgb *= clamp(0.25 + 0.75 * dot(big, vec3(0.333)) / max(dot(textureLod(map, vec2(0.5), 12.0).rgb, vec3(0.333)), 0.01), 0.35, 1.9);   // the same shoots again at three times the size, so the tile does not show
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.5, 1.34, 0.66), smoothstep(0.52, 0.9, hb) * 0.45 * smoothstep(-0.4, 0.7, twn.y)); }`); } });
   const HK = {
     yew: { base: clipped('yew', new THREE.Color(1.5, 1.55, 1.4), 0.86), card: P.std(cut({ map: TX.card_yew, normalMap: TX.card_yew_n, color: new THREE.Color(1.1, 1.15, 1.0), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.75, envMapIntensity: 0.4 }), { sway: 0.025, swayH: 2, translucent: true, key: 'yew' }), size: 0.085, dens: lite ? 0 : 190 },
@@ -700,6 +705,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     if (!closed) for (const [i, s] of [[0, 1], [n - 1, -1]]) {
       const c0 = pos.length / 3; pos.push(pts[i][0], H * 0.45, pts[i][1]); uv.push(0, 0);
       for (let k = 0; k < np - 1; k++) s > 0 ? idx.push(c0, i * np + k + 1, i * np + k) : idx.push(c0, i * np + k, i * np + k + 1);
+      s > 0 ? idx.push(c0, i * np, i * np + np - 1) : idx.push(c0, i * np + np - 1, i * np);   // and along the ground
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     return footShade(g);
@@ -825,7 +831,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   const sheetMat = fallMaterial(U, COMMON);   // (follies.js)
   const foamC = (() => { const [c, g] = canvas(512, 64), r = PlantArt.rngOf(41); for (let i = 0; i < 2200; i++) { g.fillStyle = `rgba(250,252,255,${0.15 + r() * 0.5})`; g.beginPath(); g.arc(r() * 512, r() * 64 * r(), 0.8 + r() * 2.5, 0, TAU); g.fill(); } return c; })();
   const foamT = texOf(foamC, renderer);
-  const foamMat = P.std({ map: foamT, transparent: true, depthWrite: false, roughness: 0.4 }, { key: 'foam' });
+  const foamMat = P.std({ map: foamT, transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.4 }, { key: 'foam' });
   // planar reflection, shared by every water surface (all at WATER_Y)
   let reflScale = reflScale0;
   const reflRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
@@ -888,7 +894,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       sheet(p.x, p.z, 1.74, WATER_Y, 2.44, 2.6); sheet(p.x, p.z, 2.97, 1.685, 1.38, 1.47); sheet(p.x, p.z, 3.94, 2.915, 0.68, 0.74);
       jets.push({ o: [p.x, 4.56, p.z], vy: [2.3, 2.9], vr: [0.1, 0.5], n: lite ? 400 : 1000 });
       for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, dx = Math.cos(a), dz = Math.sin(a);   // from the four shells on the plinth, low arcs out into the pool
-        jets.push({ o: [p.x + dx * 1.42, 0.5, p.z + dz * 1.42], dir: [dx, dz], vy: [1.9, 2.1], vh: [2.8, 3.1], n: lite ? 40 : 90 }); }
+        jets.push({ o: [p.x + dx * 1.42, 0.5, p.z + dz * 1.42], dir: [dx, dz], vy: [1.9, 2.1], vh: [2.8, 3.1], n: lite ? 90 : 240 }); }
     } else {
       addMesh(disc(2.09, 1.775), bowlWater, p.x, p.z, false);
       addMesh(disc(1.05, 2.655, 64), bowlWater, p.x, p.z, false);
@@ -917,34 +923,32 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     for (let z = z0 - 0.2; z <= z1 + 0.2; z += 0.25) block(0, z, hw + 0.5);
     aoLine([[-hw - 0.5, z0 - 0.5], [hw + 0.5, z0 - 0.5], [hw + 0.5, z1 + 0.5], [-hw - 0.5, z1 + 0.5]], 0.7, 0.45, true);
     for (let z = z0 + 0.5; z < z1; z += 2) for (const s of [-1, 1]) wet(s * (hw + 0.9), z, 0.1, 1.3, 0.35);
-    for (let z = z0 + 1.6; z <= z1 - 1.2; z += 3.2) for (const s of [-1, 1]) { jets.push({ o: [s * (hw + 0.05), 0.56, z], dir: [-s, 0], vy: [2.3, 2.6], vh: [1.45, 1.65], n: 80 }); addMesh(new THREE.CylinderGeometry(0.018, 0.024, 0.1, 8).translate(s * (hw + 0.08), 0.58, z), metalMat); }
+    for (let z = z0 + 1.6; z <= z1 - 1.2; z += 3.2) for (const s of [-1, 1]) { jets.push({ o: [s * (hw + 0.05), 0.56, z], dir: [-s, 0], vy: [2.3, 2.6], vh: [1.45, 1.65], n: lite ? 80 : 170 }); addMesh(new THREE.CylinderGeometry(0.018, 0.024, 0.1, 8).translate(s * (hw + 0.08), 0.58, z), metalMat); }
   }
-  { // droplets
-    const tot = jets.reduce((a, j) => a + j.n, 0), seeds = new Float32Array(tot * 4), o = new Float32Array(tot * 3), v = new Float32Array(tot * 3); let k = 0;
-    for (const j of jets) for (let i = 0; i < j.n; i++, k++) {
-      o.set(j.o, k * 3);
-      if (j.dir) { const vh = rr(j.vh[0], j.vh[1]); v.set([j.dir[0] * vh + rr(-0.05, 0.05), rr(j.vy[0], j.vy[1]), j.dir[1] * vh + rr(-0.06, 0.06)], k * 3); }
-      else { const a = rng() * TAU, vr = rr(j.vr[0], j.vr[1]); v.set([Math.cos(a) * vr, rr(j.vy[0], j.vy[1]), Math.sin(a) * vr], k * 3); }
-      seeds.set([rng(), rng(), rng(), rng()], k * 4);
+  { // the jets: every drop drawn as the streak it leaves on the eye, along its own path, so an arc of them is a silver rod that breaks up as it falls
+    const tot = jets.reduce((a, j) => a + j.n, 0), seeds = new Float32Array(tot * 16), o = new Float32Array(tot * 12), v = new Float32Array(tot * 12), en = new Float32Array(tot * 8), ix = []; let k = 0;
+    for (const j of jets) for (let i = 0; i < j.n; i++, k++) { let vv;
+      if (j.dir) { const vh = (j.vh[0] + j.vh[1]) / 2 + rr(-0.035, 0.035); vv = [j.dir[0] * vh + rr(-0.02, 0.02), (j.vy[0] + j.vy[1]) / 2 + rr(-0.03, 0.03), j.dir[1] * vh + rr(-0.02, 0.02)]; }
+      else { const a = rng() * TAU, vr = rr(j.vr[0], j.vr[1]); vv = [Math.cos(a) * vr, rr(j.vy[0], j.vy[1]), Math.sin(a) * vr]; }
+      const sd = j.dir ? [0.5, (i + rng()) / j.n, rng() * 0.6, rng()] : [rng(), rng(), rng(), rng()], b = k * 4;   // (an arc's drops leave one after another; a spray's when they like)
+      for (let q = 0; q < 4; q++) { o.set(j.o, (b + q) * 3); v.set(vv, (b + q) * 3); seeds.set(sd, (b + q) * 4); en.set([q & 1 ? 1 : -1, q >> 1], (b + q) * 2); } ix.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(o, 3)); g.setAttribute('aVel', new THREE.BufferAttribute(v, 3)); g.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(o, 3)); g.setAttribute('aVel', new THREE.BufferAttribute(v, 3)); g.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4)); g.setAttribute('aEnd', new THREE.BufferAttribute(en, 2)); g.setIndex(ix);
     const mat = new THREE.ShaderMaterial({
-      uniforms: Object.assign({}, U), transparent: true, depthWrite: false,
-      vertexShader: COMMON + `uniform float uPx; uniform float uExhibit; attribute vec3 aVel; attribute vec4 aSeed; varying vec3 vC; varying float vA;
+      uniforms: Object.assign({}, U), transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: COMMON + `uniform float uPx; uniform float uExhibit; uniform vec3 uKeyCol, uKeyDir; attribute vec3 aVel; attribute vec4 aSeed; attribute vec2 aEnd; varying vec3 vC; varying float vA; varying vec2 vQ;
         void main(){
-          float T = 2.2 * aVel.y / 9.8;
-          float t = fract(uTime / T * (0.9 + 0.2 * aSeed.x) + aSeed.y) * T;
-          vec3 p = position + aVel * t + vec3(0.0, -4.9 * t * t, 0.0);
-          if (p.y < ${WATER_Y.toFixed(2)}) p.y = -10.0;
-          vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-          float L = drainAt(p);
-          gl_PointSize = clamp((0.02 + 0.022 * aSeed.z) * uPx / -mv.z, 0.0, 14.0);
-          vC = gshift(vec3(0.72, 0.82, 0.88) * (uAmb * 1.8 + uSun * 1.1 + groundLight(p.xz) * uExhibit * uLightGain * 0.9) * mix(1.0, L, 0.93), p);
-          vA = 0.6 * fogF(-mv.z);
+          float T = 2.2 * aVel.y / 9.8, t = fract(uTime / T * (0.9 + 0.2 * aSeed.x) + aSeed.y) * T, tb = max(t - 0.011 * (1.0 - aEnd.y), 0.0);
+          vec3 p = position + aVel * tb + vec3(0.0, -4.9 * tb * tb, 0.0), h = position + aVel * t + vec3(0.0, -4.9 * t * t, 0.0), vel = normalize(aVel + vec3(0.0, -9.8 * tb, 0.0));
+          float d = distance(cameraPosition, p), w0 = 0.0035 + 0.0075 * aSeed.z * aSeed.z, w = max(w0, 0.8 * d / uPx); vec3 V = (cameraPosition - p) / max(d, 1e-3), side = normalize(cross(vel, V) + 1e-5);
+          float L = drainAt(p); vQ = aEnd;
+          vC = gshift(vec3(0.78, 0.87, 0.92) * (uAmb * 1.9 + uSun * 0.55 + uKeyCol * (0.10 + 0.9 * pow(max(dot(-V, uKeyDir), 0.0), 6.0)) + groundLight(p.xz) * uExhibit * uLightGain * 0.9) * mix(1.0, L, 0.93), p);
+          vA = 0.40 * fogF(d) * min(1.0, w0 / w) * smoothstep(0.0, 0.03, t) * step(${WATER_Y.toFixed(2)}, h.y);
+          p += side * aEnd.x * w * 1.4 + vel * (aEnd.y * 2.0 - 1.0) * w; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
-      fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r2 = dot(q, q); if (r2 > 1.0) discard; gl_FragColor = vec4(vC * (1.0 + 0.8 * (1.0 - r2)), vA * (1.0 - r2 * 0.6)); }`,
+      fragmentShader: `varying vec3 vC; varying float vA; varying vec2 vQ; void main(){ float x = vQ.x, e = 1.0 - x * x; if (vA < 0.004) discard; gl_FragColor = vec4(vC * (0.75 + 1.3 * e * e), vA * e * smoothstep(0.0, 0.22, vQ.y) * smoothstep(1.0, 0.86, vQ.y)); }`,
     });
-    const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 6; scene.add(pts);
+    const pts = new THREE.Mesh(g, mat); pts.frustumCulled = false; pts.renderOrder = 6; scene.add(pts);
   }
   if (assets.models.temple) { createTemple({ scene, P, parts: bakedParts(assets.models.temple), stone: templeVC, metal: metalMat, block, stars: starCat }); aoBlob(layout.bench.x, layout.bench.z + 0.9, 3.3, 0.5); }   // the temple at the north end (follies.js)
   // urns on the setts apron (soil surface at y 1.24)
@@ -1017,9 +1021,9 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   // metal: light-tunnel frames, light stalks (from the exhibit) and rose arches; plus the festoon bulbs
   const tubeSegs = metalSegs.slice();
   if (!propParts.lantern_metal) for (const [x, z] of lanterns) tubeSegs.push([[x, 0, z], [x, 0.62, z], 0.02], [[x, 0.6, z], [x, 0.66, z], 0.05], [[x, 0.78, z], [x, 0.8, z], 0.06]);
-  const roses = createRoses({ scene, P, U, tex: TX, lite }), caneMat = P.std({ color: 0x5d5a36, roughness: 0.8 }, { key: 'cane' }), ROSE_TINTS = [[1.02, 0.80, 0.78], [1.05, 1.0, 0.92], [1.0, 0.55, 0.60], [1.05, 0.86, 0.66]];   // shell pink, cream, deep rose, apricot
+  const roses = createRoses({ scene, P, U, tex: TX, lite }), caneMat = P.std({ color: 0x5d5a36, roughness: 0.8 }, { key: 'cane' }), ROSE_TINTS = [[1.02, 0.80, 0.78], [1.05, 1.0, 0.92], [1.0, 0.55, 0.60], [1.06, 0.93, 0.80]];   // shell pink, cream, deep rose, peach
   const roseArch = ([ax, az, tx, tz]) => {
-    const nx = -tz, nz = tx, Wd = 1.7, frames = [], archPid = registerPlant('roseDA', ax, 0, az);
+    const nx = -tz, nz = tx, Wd = 1.7, frames = [], archPid = registerPlant('roseDA', ax, 0, az); PT.bare.add(archPid);   // (it keeps the arch's place in the calendar: no bush stands there)
     for (const d of [-0.22, 0.22]) {
       const pts = [], bx = ax + tx * d, bz = az + tz * d;
       for (let i = 0; i <= 24; i++) { const u = i / 24; let off, y;
@@ -1032,7 +1036,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     // canes up both sides and over, in leaf and flower (follies.js)
     const D = a => a[Math.floor(rng() * a.length)], canes = []; for (let k = 0; k < 6; k++) { const f = frames[k % 2], from = k < 3 ? 0 : 24, dir = k < 3 ? 1 : -1, n = 13 + (k * 5) % 9, p = []; for (let i = 0; i <= n; i++) { const q = f[from + dir * i]; p.push(new V3(q.x + rr(-0.035, 0.035), q.y - (i ? 0 : 0.06), q.z + rr(-0.06, 0.06))); } canes.push({ p, r: [0.0095, 0.008, 0.006, 0.003] }); }
     addMesh(tubes(canes, 6), caneMat);
-    if (roses) roses.on(r => { const u = Math.pow(r(), 0.8) * 12 * (r() < 0.5 ? 1 : -1) + 12, f = frames[r() < 0.5 ? 0 : 1], i = Math.min(23, Math.max(0, Math.floor(u))), p = f[i].clone().lerp(f[i + 1], u - i), up = Math.max(0, p.y - 2.0) / 0.8, s = Math.sign((p.x - ax) * nx + (p.z - az) * nz) || 1; return [p, new V3(nx * s * (1 - up * 0.8), up * 1.2, nz * s * (1 - up * 0.8))]; }, 250, 78, D(ROSE_TINTS));
+    if (roses) roses.on(r => { const u = Math.pow(r(), 0.8) * 12 * (r() < 0.5 ? 1 : -1) + 12, f = frames[r() < 0.5 ? 0 : 1], i = Math.min(23, Math.max(0, Math.floor(u))), p = f[i].clone().lerp(f[i + 1], u - i), up = Math.max(0, p.y - 2.0) / 0.8, s = Math.sign((p.x - ax) * nx + (p.z - az) * nz) || 1; const w = r() < 0.5 ? 1 : -1; return [p, new V3(nx * s * (1 - up * 0.8) + tx * w * up * 0.9, 0.25 * up, nz * s * (1 - up * 0.8) + tz * w * up * 0.9)]; }, 330, 96, D(ROSE_TINTS));
     for (const s of [-1, 1]) addPlant('roseDA', ax + nx * s * (Wd + 0.3), az + nz * s * (Wd + 0.3), { scale: 0.75, salt: 9 });
   };
   for (const a of layout.arches) roseArch(a);
@@ -1108,7 +1112,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       { const wk = far && TV[k].woodlo ? k + '~' : k; woodM[wk].push(M); woodC[wk].push(HABIT[T.sp || (T.kind === 'weep' ? 'willow' : 'lime')].bark); } addTree(T, tpid, layout.inWalls(T.x, T.z));
       // how much sky a bough sees (baked in Blender) is how sunlit its leaves are: the outside of the crown turns first and reddest
       const dup = !far && kL > 1.25 ? 2 : 1, kb = dup > 1 ? kL * 0.76 : kL;   // a big tree near by has twice the sprays, each smaller, not bigger leaves
-      for (let d = 0; d < dup; d++) { const Md = d ? M.clone().multiply(new THREE.Matrix4().makeRotationY(2.2)) : M;
+      for (let d = 0; d < dup; d++) { const Md = d ? M.clone().multiply(new THREE.Matrix4().makeRotationY(2.2)) : M; if (d) { const wk = TV[k].woodlo ? k + '~' : k; woodM[wk].push(Md); woodC[wk].push(HABIT[T.sp || (T.kind === 'weep' ? 'willow' : 'lime')].bark); }   // (and the limbs they grow from)
         vCards[k].forEach((c, i) => { if (thin > 1 && i % thin) return; cards.push({ M: boughM(Md, c.m, kb), pid: tpid, c: Math.min(1.25, c.c * 1.35) * (0.93 + 0.14 * ihash(i, Math.floor(T.x * 9 + T.z * 5), 5)), sp: spOf(T), e: Math.pow(Math.min(1, Math.max(0, (c.c - 0.3) / 0.7)), 1.2) }); }); }
     };
     if (blender) {
@@ -1123,14 +1127,14 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       // under the wood: hazel and young maple, a bush of a couple of dozen sprays each, thickest where the wood begins, so that the eye stops among leaves and not at the horizon
       { const r2 = PlantArt.rngOf(4177), R = (a, b) => a + (b - a) * r2(), bushes = [], open_ = [[JUNK_HEAP.x, JUNK_HEAP.z, 12], [-23.6, -43.4, 4], [46.2, 11.6, 4], [-44, 10, 5], [35.4, 63.4, 9], [-35.6, 62.8, 9.5], [35.8, -39.4, 8.5], [-35, -39, 9], [-64, -34, 14], [66, 50, 13], [4, -78, 11], [-58, 70, 10]];
         const _w = new V3(), _u = new V3(), _f = new V3();
-        for (let n = 0; n < 5200 && bushes.length < (lite ? 90 : 230); n++) {
+        for (let n = 0; n < 5200 && bushes.length < (lite ? 110 : 340); n++) {
           const rad = 88 * Math.sqrt(r2()), th = r2() * TAU, x = Math.cos(th) * rad, z = 12 + Math.sin(th) * rad, bw = beyondWall(x, z), keep = r2();
           if (bw < 15.5 || rad > edgeR(x, z) - 6 || (Math.abs(x) < 7.5 && z > 55) || nearBrook(x, z, 1.6) || keep > 0.25 + 0.75 * Math.exp(-(bw - 15.5) / 14)) continue;
           if (vn2(x * 0.075, z * 0.075, 51) < 0.44 || open_.some(q => Math.hypot(x - q[0], z - q[1]) < q[2])) continue;
           if (bushes.some(b => Math.hypot(x - b[0], z - b[1]) < 1.9) || FIELD_TREES.some(t => Math.hypot(x - t[0], z - t[1]) < 1.3)) continue;
           bushes.push([x, z]); const h = R(1.1, 2.5), w = h * R(0.5, 0.72), sp = SP_INDEX[r2() < 0.62 ? 'lime' : r2() < 0.6 ? 'rubrum' : 'papyrifera'], gy = heightAt(x, z), pid = registerPlant('tree', x, gy, z, x, gy + h * 0.55, z); treeSp[pid] = sp;
-          const m = Math.round(R(15, 22) * (lite ? 0.7 : 1) * (0.7 + 0.3 * h));
-          for (let i = 0; i < m; i++) { const a = i * 2.39996 + R(-0.4, 0.4), up = (i + 0.5) / m, el = 0.12 + 1.25 * up, rr0 = w * Math.sqrt(1 - up * up * 0.8), sz = R(0.62, 0.95) * (0.75 + 0.2 * h);
+          const m = Math.round(R(38, 52) * (lite ? 0.5 : 1) * (0.7 + 0.3 * h));
+          for (let i = 0; i < m; i++) { const a = i * 2.39996 + R(-0.4, 0.4), up = (i + 0.5) / m, el = 0.12 + 1.25 * up, rr0 = w * Math.sqrt(1 - up * up * 0.8), sz = R(0.36, 0.58) * (lite ? 1.4 : 1) * (0.75 + 0.2 * h);
             _u.set(Math.cos(a) * Math.cos(el) + R(-0.25, 0.25), Math.sin(el) * R(0.55, 1), Math.sin(a) * Math.cos(el) + R(-0.25, 0.25)).normalize(); _f.set(Math.cos(a) * 0.8 + R(-0.4, 0.4), 0.75 + R(-0.3, 0.3), Math.sin(a) * 0.8 + R(-0.4, 0.4)); _f.addScaledVector(_u, -_f.dot(_u)).normalize(); _w.crossVectors(_u, _f);
             const px = x + Math.cos(a) * rr0 * 0.42, pz = z + Math.sin(a) * rr0 * 0.42, py = gy + 0.02 + (h - sz * 0.6) * up * 0.92;
             cards.push({ M: new THREE.Matrix4().makeBasis(_w.clone().multiplyScalar(sz), _u.clone().multiplyScalar(sz), _f.clone().multiplyScalar(sz)).setPosition(px, py, pz), pid, c: 0.5 + 0.62 * up + R(-0.08, 0.08), sp, e: 0.2 + 0.6 * up }); } }
@@ -1351,7 +1355,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   // the year's leaf model: a table of every leaf class's pigments by day, and each species' fall
   const leafTab = new THREE.DataTexture(new Uint8Array((ND + 1) * SPECIES.length * NC * 4), ND + 1, SPECIES.length * NC, THREE.RGBAFormat, THREE.UnsignedByteType);
   leafTab.magFilter = leafTab.minFilter = THREE.NearestFilter; leafTab.generateMipmaps = false; leafTab.needsUpdate = true; U.uLeafTab = { value: leafTab };
-  const brook = createBrook({ U, COMMON, P, gravel: { diff: TX.gr_lime_c, nor: TX.gr_chip_n }, wn: TX.waternormals, lite, bridge: assets.models.bridge }); scene.add(brook.group);
+  const brook = createBrook({ U, COMMON, P, gravel: { diff: TX.gr_lime_c, nor: TX.gr_chip_n, bank: bankMat }, wn: TX.waternormals, lite, bridge: assets.models.bridge }); scene.add(brook.group);
   if (assets.models.bridge) for (const d of BROOK.decks) if (d.kind === 'bridge') {   // the footbridges' side rails are solid: you leave a bridge by its ends
     const th = Math.atan2(-d.tx, -d.tz), c = Math.cos(th), sn = Math.sin(th), S = d.across, W = d.along;
     for (const side of [-1, 1]) { const z = side * (W / 2 + 0.065); for (let x = -S / 2 + 0.1; x <= S / 2 - 0.1; x += 0.15) blockWall(d.x + x * c + z * sn, d.z - x * sn + z * c, 0.12); } }
@@ -1503,21 +1507,25 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       }
     }
   }
+  const _fr = new THREE.Frustum(), _frM = new THREE.Matrix4(), _frI = new THREE.Matrix4(), _frS = new THREE.Sphere(), _frC = new V3();
   function preRender(camera, bufW, bufH) {   // the mirrored pass for water reflections; bufW × bufH is the size of the main scene buffer
     waterMat.uniforms.uRes.value.set(bufW, bufH);
     const cx = camera.position.x, cz = camera.position.z;
-    if (!waterBodies.some(w => Math.hypot(w.x - cx, w.z - cz) < w.r + 60)) return;
+    camera.updateMatrixWorld(); _frM.multiplyMatrices(camera.projectionMatrix, _frI.copy(camera.matrixWorld).invert()); _fr.setFromProjectionMatrix(_frM);
+    if (!waterBodies.some(w => Math.hypot(w.x - cx, w.z - cz) < w.r + 60 && _fr.intersectsSphere(_frS.set(_frC.set(w.x, WATER_Y, w.z), w.r)))) return;   // no water in sight: nothing to mirror
     const w = Math.max(16, Math.floor(bufW * reflScale)), h = Math.max(16, Math.floor(bufH * reflScale));
     if (reflRT.width !== w || reflRT.height !== h) reflRT.setSize(w, h);
     reflCam.copy(camera); reflCam.layers.set(0); reflCam.layers.enable(3);
     reflCam.position.y = 2 * WATER_Y - camera.position.y; reflCam.rotation.set(-camera.rotation.x, camera.rotation.y, 0, 'YXZ'); reflCam.updateMatrixWorld();
     const ed0 = U.uEdge.value; U.uEdge.value = 0.5; grass.visible = false; for (const wm of waterMeshes) wm.visible = false;
     const hidden = [];
-    for (const ch of chunks) if (Math.hypot(ch.x - cx, ch.z - cz) > 34) for (const M of ch.meshes) if (M.mesh.visible) { M.mesh.visible = false; hidden.push(M.mesh); }
+    // trees, hedges, stone, light and sky are mirrored. What is planted in the beds is not: the pools' rims stand between it and the water, and it was the half of this pass's cost
+    for (const ch of chunks) for (const M of ch.meshes) if (M.mesh.visible) { M.mesh.visible = false; hidden.push(M.mesh); }
+    if (plantModels) plantModels.show(false);
     const px0 = U.uPx.value; U.uPx.value = px0 * reflScale;
     renderer.clippingPlanes = clipPlane;
     renderer.setRenderTarget(reflRT); renderer.render(scene, reflCam);
-    renderer.clippingPlanes = []; U.uPx.value = px0; U.uEdge.value = ed0; grass.visible = true; for (const m of hidden) m.visible = true; for (const wm of waterMeshes) wm.visible = true;
+    renderer.clippingPlanes = []; U.uPx.value = px0; U.uEdge.value = ed0; grass.visible = true; for (const m of hidden) m.visible = true; for (const wm of waterMeshes) wm.visible = true; if (plantModels) plantModels.show(true);
   }
   /** Where the plants of one species stand ([x, z, pid]), nearest a point first: for tests and screenshots. */
   const plantsOf = (k, x = 0, z = 0) => PT.k.map((kk, i) => [kk, PT.x[i], PT.z[i], i]).filter(r => r[0] === k && !PT.gone[r[3]]).map(r => r.slice(1)).sort((a, b) => (a[0] - x) ** 2 + (a[1] - z) ** 2 - (b[0] - x) ** 2 - (b[1] - z) ** 2);
