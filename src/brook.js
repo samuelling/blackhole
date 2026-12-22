@@ -108,7 +108,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   bg.setIndex(idx); bg.computeVertexNormals();
   gravel.diff.wrapS = gravel.diff.wrapT = THREE.RepeatWrapping;
-  const banks = new THREE.Mesh(bg, P.std({ map: gravel.diff, normalMap: gravel.nor, roughness: 0.92, vertexColors: true, side: THREE.DoubleSide }, { key: 'brookbank' })); banks.receiveShadow = true; group.add(banks);
+  const banks = new THREE.Mesh(bg, P.std({ map: gravel.diff, normalMap: gravel.nor, roughness: 0.92, vertexColors: true, side: THREE.DoubleSide }, { key: 'brookbank', packN: true })); banks.receiveShadow = true; group.add(banks);
 
   // the water: a ribbon at the water level, and the pond's surface; each vertex carries which way and how fast the water runs
   const wp = [], wf = [], wq = [], wi = [];
@@ -158,7 +158,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
   const water = new THREE.Mesh(wg, waterMat); water.renderOrder = 2; group.add(water);
 
   // slabs: a footbridge where a walk crosses, a lintel where the wall does
-  const slabMat = P.std({ color: 0x6d6a63, normalMap: gravel.nor, roughness: 0.95 }, { key: 'brookslab' });
+  const slabMat = P.std({ color: 0x6d6a63, normalMap: gravel.nor, roughness: 0.95 }, { key: 'brookslab', packN: true });
   const kit = bridge && bridge.scene ? bridgeKit(bridge, P) : null;
   for (const d of B.decks) { if (kit && d.kind === 'bridge') continue;
     const th = d.kind === 'lintel' ? 0.2 : 0.16, g = new THREE.BoxGeometry(d.across, th, d.along), m = new THREE.Mesh(g, slabMat);
@@ -222,7 +222,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
     for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), k = 1 + 0.16 * Math.sin(x * 2.7 + y * 1.3) * Math.sin(z * 3.1 - y * 2.2) + 0.09 * Math.sin(x * 5.3 - z * 4.1 + y * 6.0); rp.setXYZ(i, x * k, y * k, z * k); }
     rg.computeVertexNormals();
     for (let i = R.length - 1; i >= 0; i--) if (R[i][3] <= 0.34) loose.unshift(R.splice(i, 1)[0]);
-    const rocks = new THREE.InstancedMesh(rg, P.std({ color: 0xffffff, normalMap: gravel.nor, roughness: 0.94 }, { key: 'brookrock' }), Math.max(1, R.length)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
+    const rocks = new THREE.InstancedMesh(rg, P.std({ color: 0xffffff, normalMap: gravel.nor, roughness: 0.94 }, { key: 'brookrock', packN: true }), Math.max(1, R.length)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
     R.forEach(([x, y, z, r, a, b, d, f], i) => { e.set((a - 0.5) * 0.9, b * 6.283, (d - 0.5) * 0.9); q.setFromEuler(e); M.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(r * (0.85 + 0.5 * a), r * (0.5 + 0.35 * b), r * (0.85 + 0.5 * d))); rocks.setMatrixAt(i, M);
       const g = 0.55 + 0.6 * f; rocks.setColorAt(i, c.setRGB(0.4 * g, 0.39 * g, 0.36 * g)); });   // grey fieldstone, some paler
     rocks.count = R.length; rocks.castShadow = rocks.receiveShadow = true; rocks.frustumCulled = false; group.add(rocks); }

@@ -8,7 +8,8 @@ Writes assets/models/trees.json (glTF) and blender/trees.blend; with --render al
 Each tree is a skeleton — trunk, scaffold limbs, branches, twigs — grown toward the surface of its crown.
   * Trunk, root buttresses and the first stretch of every limb are fused with a voxel remesh, so limbs flow out of the
     trunk and the roots flare into the ground instead of being pipes stuck together.
-  * Leaves are boughs (textured cards, crossed in pairs) set along the twigs.
+  * Leaves are sprays (build_canopy.py): about a metre of leafy branch end each, some five hundred to a tree, lying the way branch ends lie:
+    foot toward the trunk, face to the light, tip a little down; a second layer, turned otherwise, fills what is left of the crown's shell.
   * How much sky each bough and each patch of bark can see is measured by casting rays through the crown (a leaf lets
     about half the light through), and stored as vertex colour: the canopy is bright outside and dim within.
 The garden instances six variants (two limes, a willow, a birch, an oak, a spire for ginkgo and sweetgum), scaling each to the crown it wants.
@@ -91,14 +92,20 @@ def grow(kind, seed):
             p = spline(ctrl, 0.24); sec.append(dict(p=p, r=taper(len(p), max(0.011, sr * 0.6), 0.005), lv=2))
     def add_twig(s, e, droop=0.05):
         p = spline([s, (s + e) / 2 + UP * 0.03, e - UP * droop], 0.3); T = dict(p=p, r=taper(len(p), 0.0065, 0.0028), lv=3); twig.append(T); return T
-    def leaf(T, u):                           # a pair of crossed boughs fanning from a point on a twig
-        b, _, tg = at(T, u); d = unit(tg * 0.6 + rand3() * 0.5 + outward(b) * 0.3 - UP * (0.7 if weep else 0.35 + droop)); s = U(0.46, 0.7)
-        x = unit(np.cross(d, rand3())); cards.append((b - d * s * 0.12, x, d, s)); cards.append((b - d * s * 0.12, np.cross(d, x), d, s * U(0.85, 1)))
+    def put(b, d, n, s):                      # one spray: foot b, the way it grows d, the way its face looks n, its length s
+        d = unit(d); n = unit(n - d * np.dot(n, d)); cards.append((b, np.cross(d, n), d, s))
+    flatness = 0.95 if cone else 0.55          # the spires hold their sprays out in shelves; the domes turn theirs to the sky all round
+    def face(p, d, k=0.42): return UP * U(0.15, 0.9) * (0.6 + flatness) + outward(p) * U(0.35, 1.0) * (1.25 - flatness) + rand3() * k
+    def leaf(T, u, s=None):                    # a spray from a point on a twig or branch
+        b, _, tg = at(T, u); s = s or U(0.72, 1.02)
+        if weep: d = tg * 0.4 + outward(b) * 0.25 + rand3() * 0.25 - UP * 0.9; put(b - unit(d) * s * 0.10, d, outward(b) + rand3() * 0.5, s); return
+        d = tg * 0.5 + outward(b) * 0.35 + rand3() * 0.6 - UP * (0.2 + droop); put(b - unit(d) * s * 0.22, d, face(b, d), s)
     for S in sec + prim:
-        for j in range((3 if weep else 5) if S['lv'] == 2 else 3):
-            u = (0.25 + 0.73 * (j + U(0, 1)) / 5) if S['lv'] == 2 else U(0.8, 1); s, _, tg = at(S, u)
+        nt = (2 if weep else 5) if S['lv'] == 2 else 3
+        for j in range(nt):
+            u = (0.25 + 0.73 * (j + U(0, 1)) / nt) if S['lv'] == 2 else U(0.8, 1); s, _, tg = at(S, u)
             d = unit(rand3() + outward(s) * 0.6 + tg * 0.4 - UP * (0.9 if weep else 0.2 + droop)); T = add_twig(s, inside(s + d * U(0.35, 0.75)), 0.05 + droop)
-            leaf(T, U(0.5, 0.75)); leaf(T, 1.0)
+            leaf(T, 0.85)
         leaf(S, 1.0)
     if weep:                                  # the weeping habit: long pendulous shoots hanging from the ends of the branches, nearly to the ground
         for S in sec + prim:
@@ -106,17 +113,21 @@ def grow(kind, seed):
                 s, _, tg = at(S, U(0.7, 1.0)); out = unit(np.array([s[0], s[1], 0.0]) + rand3() * np.array([0.3, 0.3, 0])); L = min(U(1.4, 3.0), s[2] - U(0.8, 1.4))
                 if L < 0.6: continue
                 p = spline([s, s + out * 0.18 - UP * L * 0.35, s + out * 0.3 - UP * L], 0.3); T = dict(p=p, r=taper(len(p), 0.006, 0.0025), lv=3); twig.append(T)
-                for q in np.arange(0.3, L, 0.34):
-                    b, _, tg2 = at(T, q / L); d = unit(tg2 * 0.8 + rand3() * 0.35); sz = U(0.36, 0.5); cards.append((b - d * sz * 0.1, unit(np.cross(d, rand3())), d, sz))
-    skel = np.vstack([L['p'] for L in sec + prim]); lp = np.array([c[0] for c in cards])
-    for _ in range(420):                      # make sure no part of the crown's shell is left bare
+                for q in np.arange(0.12, max(0.2, L - 0.45), 0.62):
+                    b, _, tg2 = at(T, q / L); sz = U(0.8, 1.08); d = unit(tg2 * 0.95 + rand3() * 0.14); put(b, d, out + rand3() * 0.55, sz)
+    mid = lambda c: c[0] + c[2] * c[3] * 0.5
+    skel = np.vstack([L['p'] for L in sec + prim]); lp = np.array([mid(c) for c in cards])
+    for k in range(5200):                     # make sure no part of the crown's shell is left bare: a spray wherever the nearest is too far off
         d = rand3()
-        if not cone and d[2] < (-0.75 if weep else -0.4): continue
-        q = surf(d, U(0.8, 0.97))
-        if np.min(np.linalg.norm(lp - q, axis=1)) < 0.42: continue
+        if not cone and d[2] < (-0.75 if weep else -0.42): continue
+        q = surf(d, U(0.70, 0.93)); gap = 0.36 if d[2] > -0.1 else 0.46
+        if np.min(np.linalg.norm(lp - q, axis=1)) < gap: continue
+        o = outward(q); s = U(0.72, 1.04)
+        if weep: dr = -UP * 1.0 + o * 0.25 + rand3() * 0.25; nn = o + rand3() * 0.5
+        else: dr = o * U(0.0, 0.45) + unit(np.cross(o, rand3())) * U(0.6, 1.0) - UP * (0.25 + droop); nn = o * U(0.6, 1.2) + UP * U(0.1, 0.7) + rand3() * 0.45   # laid along the crown's surface like shingles
         dd = np.linalg.norm(skel - q, axis=1); i = int(np.argmin(dd))
-        if dd[i] > 1.7: continue
-        T = add_twig(skel[i], q, 0.1); leaf(T, 0.6); leaf(T, 1.0); lp = np.vstack([lp, q])
+        if dd[i] < 1.7: add_twig(skel[i], q - unit(dr) * s * 0.3, 0.1)
+        put(q - unit(dr) * s * 0.5, dr, nn, s); lp = np.vstack([lp, q])
     return trunk, prim, sec, twig, cards
 
 # ----------------------------------------------------------------------------------------------- meshes

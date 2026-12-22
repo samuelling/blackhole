@@ -5,15 +5,15 @@
 import * as THREE from 'three';
 import { D0, ND, NC, NE, NJ, Q, REFLECT_GLSL, SPECIES, SP_INDEX } from './senescence.js';
 
-// atlas layout (tools/build_leafcards.py): 2048 x 1280; eight 512 px twigs in two rows, eight 256 px single leaves below
-const AW = 2048, AH = 1280;
-export const twigRect = i => [(i % 4) * 512 / AW, 1 - (Math.floor(i / 4) + 1) * 512 / AH, 512 / AW, 512 / AH];
-export const leafRect = i => [i * 256 / AW, 1 - (1024 + 256) / AH, 256 / AW, 256 / AH];
+// atlas layout (tools/blender/build_canopy.py): 3072 x 1920; eight 768 px sprays in two rows, eight 384 px single leaves below
+const AW = 3072, AH = 1920;
+export const twigRect = i => [(i % 4) * 768 / AW, 1 - (Math.floor(i / 4) + 1) * 768 / AH, 768 / AW, 768 / AH];
+export const leafRect = i => [i * 384 / AW, 1 - (1536 + 384) / AH, 384 / AW, 384 / AH];
 export const LUM_REF = 0.115;
-// which Blender form each species grows as, and what its bark looks like against the scanned brown bark
+// which Blender form each species grows as (its bark goes with the form), and a tint for the bark
 export const HABIT = {
-  lime: { kind: 'round', bark: [1, 1, 1] }, willow: { kind: 'weep', bark: [0.95, 0.9, 0.82] }, rubrum: { kind: 'round', bark: [1.2, 1.22, 1.28] }, saccharum: { kind: 'round', bark: [0.95, 0.95, 0.97] },
-  liquidambar: { kind: 'cone', bark: [0.88, 0.86, 0.84] }, papyrifera: { kind: 'birch', bark: [3.3, 3.45, 3.6] }, rubra: { kind: 'oak', bark: [0.72, 0.72, 0.75] }, biloba: { kind: 'cone', bark: [1.05, 1.0, 0.96] },
+  lime: { kind: 'round', bark: [1, 1, 1] }, willow: { kind: 'weep', bark: [1, 0.97, 0.9] }, rubrum: { kind: 'round', bark: [1.12, 1.14, 1.2] }, saccharum: { kind: 'round', bark: [0.9, 0.9, 0.92] },
+  liquidambar: { kind: 'cone', bark: [0.92, 0.9, 0.88] }, papyrifera: { kind: 'birch', bark: [1, 1, 1] }, rubra: { kind: 'oak', bark: [1, 1, 1] }, biloba: { kind: 'cone', bark: [1.08, 1.04, 1.0] },
 };
 export { SPECIES, SP_INDEX };
 
@@ -52,7 +52,9 @@ export function patchCanopy(sh, U, depth) {
   else sh.fragmentShader = sh.fragmentShader.replace('void main() {', head).replace('#include <color_fragment>', `#include <color_fragment>
 {${F_PICK}
   float ldet = dot(sampledDiffuseColor.rgb, vec3(0.3, 0.59, 0.11)) / ${LUM_REF};
-  vec3 lsh = diffuseColor.rgb / max(sampledDiffuseColor.rgb, vec3(1e-4));   // the bough's own shading: how much sky it sees
+  vec3 lsh = diffuseColor.rgb / max(sampledDiffuseColor.rgb, vec3(1e-4));   // the spray's own shading: how much sky it sees
+  { float ld = smoothstep(14.0, 44.0, distance(cameraPosition, vWPos)); lsh = mix(lsh, pow(lsh, vec3(0.55)) * 0.9, ld);   // from afar the crown's own light and dark, not each spray's
+    float lc = vnoise(vWPos.xz * 0.95 + vWPos.y * 0.63) * 0.6 + vnoise(vWPos.zy * 1.7 + vWPos.x * 0.5) * 0.4; lsh *= 0.62 + 0.76 * lc; }     // boughs and the hollows between them, running on from spray to spray
   diffuseColor.rgb = mix(leafReflect(lpg) * ldet * lsh, diffuseColor.rgb, smoothstep(0.35, 0.65, lm.b));
 }`);
 }
@@ -167,7 +169,7 @@ void main(){ vec4 tx = texture2D(uAtlas, vUv); if (tx.a < 0.4) discard; gl_FragC
   return { group, update, setStats(s) { stats = s; }, info, count: { litter: litter.length, falling: NF } };
 }
 // leaf lengths in metres, stalk included, in species order
-// a fallen leaf's size (m) on a tree at its nominal size: the same leaf as on the bough (a 0.58 m bough card times the species' leaf
-// fraction in tools/build_leafcards.py), times the tree's scale k, so what lies under a tree matches what hangs on it
-const SIZE = [0.082, 0.118, 0.118, 0.138, 0.13, 0.075, 0.158, 0.084];
+// a fallen leaf's size (m) on a tree at its nominal size: the same leaf as on the spray (printed by tools/blender/build_canopy.py), times the
+// tree's scale k, so what lies under a tree matches what hangs on it
+const SIZE = [0.121, 0.101, 0.139, 0.17, 0.18, 0.093, 0.179, 0.113];
 const FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);

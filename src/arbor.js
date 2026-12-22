@@ -105,7 +105,7 @@ export function createArbor({ scene, kit, HABIT, SP_INDEX, twigRect, heightAt, r
     const id = registerPlant('tree', x, 0, z, x, gy + 3, z);
     treeSp[id] = SP_INDEX[spec.sp]; pa.set([x, gy + 3, z, flagsFor('tree')], id * 4); texA.needsUpdate = true;
     const near = nearestPid(x, z); PT.tau[id] = PT.tau[near] || 0; PT.planted[id] = PT.tau[id] - ageDays;
-    const wood = new THREE.InstancedMesh(TV[form].wood, barkT, 1); wood.setColorAt(0, col.setRGB(...HABIT[spec.sp].bark)); wood.castShadow = wood.receiveShadow = true; wood.frustumCulled = false; scene.add(wood);
+    const wood = new THREE.InstancedMesh(TV[form].wood, barkT(form), 1); wood.setColorAt(0, col.setRGB(...HABIT[spec.sp].bark)); wood.castShadow = wood.receiveShadow = true; wood.frustumCulled = false; scene.add(wood);
     const t = { id, k, spec, x, z, form, wood, leaves: null, n: 0, turn: hash(x, z, 1) * Math.PI * 2, wide: 0.9 + 0.2 * hash(x, z, 2), ceil: skinRoom(x, z, gy), H: 0 };
     trees.push(t); build(t, heightNow(t)); onChange(); return id;
   }

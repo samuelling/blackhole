@@ -281,7 +281,8 @@ function tree(x, z, kind, c1, c2, big = 1, sp = null) {
   }
 }
 {
-  const pals = [[P.warm, P.gold], [P.green, P.cyan], [P.cyan, P.ice], [P.violet, P.rose], [P.magenta, P.violet], [P.gold, P.amber]];
+  // the trees stand in pairs across the main walk, and are lit in pairs: warm along the middle, cool out at the corners
+  const pals = [[P.warm, P.gold], [P.warm, P.gold], [P.ice, P.violet], [P.ice, P.violet], [P.warm, P.rose], [P.warm, P.rose], [P.gold, P.amber], [P.gold, P.amber], [P.ice, P.cyan], [P.gold, P.warm]];
   layout.trees.forEach((t, i) => tree(t.x, t.z, t.kind, pals[i % pals.length][0], pals[i % pals.length][1], t.kind === 'weep' ? 0.92 : 1, t.sp));
 }
 
@@ -747,6 +748,7 @@ let rt, aoRT, aoRT2, bufW = 1, bufH = 1;
 function makeRT() {
   if (rt) { rt.depthTexture.dispose(); rt.dispose(); aoRT.dispose(); aoRT2.dispose(); }
   const w = bufW = Math.floor(innerWidth * PR), h = bufH = Math.floor(innerHeight * PR);
+  U.uEdge.value = MSAA > 0 ? 0.02 : 0.5;
   rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: MSAA });   // multisampled: with alpha-to-coverage this smooths every leaf edge
   rt.depthTexture = new THREE.DepthTexture(w, h); rt.depthTexture.type = THREE.UnsignedIntType;
   const o = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
@@ -815,11 +817,11 @@ const cubeRT = new THREE.WebGLCubeRenderTarget(LITE ? 256 : 384, { type: THREE.H
 const cubeCam = new THREE.CubeCamera(0.3, 600, cubeRT); let cubeFace = 0, cubeReady = false, cubeTick = 0;
 function renderEnv(needed) {
   if (!G.env || !needed) return;
-  const px0 = U.uPx.value; U.uPx.value = 192; garden.grass.visible = false; cubeCam.position.copy(camera.position);
+  const px0 = U.uPx.value, ed0 = U.uEdge.value; U.uPx.value = 192; U.uEdge.value = 0.5; garden.grass.visible = false; cubeCam.position.copy(camera.position);
   const bodyOn = body && body.root.visible; if (bodyOn) body.root.visible = false;   // the probe sits inside your head
   if (!cubeReady) { cubeCam.update(renderer, scene); cubeReady = true; }
   else if (cubeTick++ % 2 === 0) { cubeCam.updateMatrixWorld(true); renderer.setRenderTarget(cubeRT, cubeFace); renderer.render(scene, cubeCam.children[cubeFace]); cubeFace = (cubeFace + 1) % 6; }
-  U.uPx.value = px0; garden.grass.visible = true; if (bodyOn) body.root.visible = true;
+  U.uPx.value = px0; U.uEdge.value = ed0; garden.grass.visible = true; if (bodyOn) body.root.visible = true;
 }
 const lensMat = new THREE.ShaderMaterial({
   uniforms: {
@@ -1624,7 +1626,7 @@ function applyTimeOfDay() {
   scene.fog.color.copy(U.uFogColor.value);
   refreshEnv(`${Math.round(sy * 80)}|${Math.round(day * 20)}|${Math.round(twi * 10)}|${Math.round(WX.over * 4)}`, clock.elapsedTime);
   renderer.toneMappingExposure = (1.05 + 0.12 * day) * S.exposure;   // (for what still draws straight to the screen: the film's own shots)
-  holeMat.uniforms.uExpose.value = (1.55 - 0.1 * day) * S.exposure; holeMat.uniforms.uLook.value.set(1.3 - 0.06 * day, 1.32, 1 - 0.5 * day);
+  holeMat.uniforms.uExpose.value = (1.55 - 0.1 * day) * S.exposure; holeMat.uniforms.uLook.value.set(1.3 - 0.06 * day, 1.3 - 0.24 * day, 1 - 0.5 * day);
   U.uFogDensity.value = (0.0125 - 0.0072 * day) * S.fog * (1 + 3.2 * WX.fog + 0.7 * WX.rain + 1.2 * WX.snow); scene.fog.density = U.uFogDensity.value;
   bloom.threshold = 0.62 + 0.5 * day; bloom.strength = (0.75 - 0.3 * day) * S.bloom;
 }

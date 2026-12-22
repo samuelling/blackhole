@@ -15,7 +15,8 @@ import { createArbor, TREE_SPEC, FORM as TREE_FORM } from './arbor.js';
 import { HEAP as JUNK_HEAP } from './junk.js';   // (also adds the newer species to LOOKS, SIZE and the calendar, before anything here reads them)
 import { simulate, SPECIES, SP_INDEX, ND, NC } from './senescence.js';
 import { patchCanopy, createLeafFall, twigRect, HABIT } from './leaves.js';
-import { heightAt, FIELD_GLSL, FIELD_TREES, groundGeometry, beyondWall, edgeR, BROOK, nearBrook, createBrook, cutAt } from './field.js';
+import { heightAt, FIELD_TREES, beyondWall, edgeR, BROOK, nearBrook, createBrook, cutAt } from './field.js';
+import { createGround, createKerbs } from './ground.js';
 
 const TAU = Math.PI * 2, IN = 0.0254;
 export const WATER_Y = 0.35;
@@ -74,7 +75,9 @@ export function makeLayout() {
 }
 
 // ======================================================================= assets
-export const PBR_SETS = ['gravel_floor', 'sparse_grass', 'yellow_flower_mulch', 'cobblestone_square', 'castle_brick_02_red', 'white_plaster_02', 'bark_brown_02'];
+export const PBR_SETS = ['castle_brick_02_red', 'white_plaster_02'];
+const BARKS = ['round', 'weep', 'oak', 'cone', 'birch'];   // a bark for each form of tree (tools/build_bark.py)
+const GROUND = ['turf', 'soil', 'lime', 'chip', 'stone'];   // the ground's own (tools/build_ground.py): colour, and facing + height
 const CARDS = ['leaf_atlas', 'card_yew', 'card_box', 'card_lime', 'card_cover', 'card_ivy', 'trees_atlas'];
 const MODELS = ['street_lamp_01', 'painted_wooden_bench', 'concrete_cat_statue'];   // (the scanned iron gate, large_iron_gate, is fetched only if the forged one is missing)
 // Models are glTF saved as .json with the buffer embedded as base64 (tools/gltf_embed.py). The buffer is unpacked here and
@@ -92,12 +95,14 @@ export async function loadModel(url) {
 }
 export async function loadAssets(renderer, onProgress = () => {}) {
   const base = new URL('../assets/', import.meta.url).href, tl = new THREE.TextureLoader(), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  let done = 0; const total = PBR_SETS.length * 3 + CARDS.length * 2 + 2 + MODELS.length + 4;
+  let done = 0; const total = PBR_SETS.length * 3 + GROUND.length * 2 + BARKS.length * 2 + CARDS.length * 2 + 2 + MODELS.length + 4;
   const tick = () => onProgress(++done / total);
   const T = (file, srgb, repeat) => new Promise((res, rej) => tl.load(base + 'tex/' + file + '.webp', t => {
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; tick(); res(t); }, undefined, () => rej(new Error('could not load ' + file))));
   const tex = {}, models = {}, jobs = [];
   for (const s of PBR_SETS) { tex[s] = {}; for (const [m, srgb] of [['diff', true], ['nor', false], ['arm', false]]) jobs.push(T(`${s}_${m}`, srgb, true).then(t => { tex[s][m] = t; })); }
+  for (const g of GROUND) { jobs.push(T(`gr_${g}_c`, true, true).then(t => { tex[`gr_${g}_c`] = t; }), T(`gr_${g}_n`, false, true).then(t => { tex[`gr_${g}_n`] = t; })); }
+  for (const b of BARKS) { jobs.push(T(`bark_${b}_c`, true, true).then(t => { tex[`bark_${b}_c`] = t; }), T(`bark_${b}_n`, false, true).then(t => { tex[`bark_${b}_n`] = t; })); }
   for (const c of CARDS) { jobs.push(T(c, true, false).then(t => { tex[c] = t; })); jobs.push(T(c + '_n', false, false).then(t => { tex[c + '_n'] = t; })); }
   jobs.push(T('waternormals', false, true).then(t => { tex.waternormals = t; }));
   // the clipped face of yew and box (tools/blender/build_hedge.py): tiles of rendered shoots, every 0.5 m; the older sprig shells without them
@@ -129,6 +134,7 @@ const LEAF_RECTS = {}; LEAF_KEYS.forEach((k, i) => { const CELL = 512, COLS = 5,
 // 3D-floret colouring, leaf translucency, triplanar weathered stone, alpha-to-coverage edges — and, on every lit surface,
 // the exhibit's light pools, the giant's disk glow, the voids' drain and gravitational red/blue shift.
 export function makePatcher(U, COMMON) {
+  U.uEdge = U.uEdge || { value: 0.02 };   // with multisampling a leaf's edge is a ramp of coverage; without it, a cut (main.js sets this)
   const VHEAD = `uniform float uWind; uniform float uGust; uniform vec2 uWindDir; uniform float uSway; uniform float uSwayH; uniform float uTime;
 varying vec3 vWPos;
 #ifdef ATLAS
@@ -208,7 +214,7 @@ varying float vSen;
 varying vec3 vCol2;
 #endif
 #ifdef A2C
-uniform float uTexSz;
+uniform float uTexSz; uniform float uEdge;
 #endif
 #ifdef TRIPLANAR
 uniform sampler2D uArm; uniform float uTriS; uniform float uMoss; uniform float uWet;
@@ -307,6 +313,8 @@ objectNormal = normalize(vec3(-4.0 * aShape.x * position.x, 1.0, -4.0 * aShape.x
       if (!o.depth) {
         let f = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FHEAD).replace('#include <opaque_fragment>', FDRAIN + '\n#include <opaque_fragment>');
         f = f.replace('#include <lights_physical_fragment>', FWEATHER + '\n#include <lights_physical_fragment>');
+        // the packed kind of facing map (tools/build_ground.py) keeps height where a normal map keeps z: work z out
+        if (o.packN) f = f.replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/vec3 mapN = texture2D\( normalMap, vNormalMapUv \)\.xyz \* 2\.0 - 1\.0;/, 'vec3 mapN; mapN.xy = texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0; mapN.z = sqrt(max(0.05, 1.0 - dot(mapN.xy, mapN.xy)));'));
         if (o.grow) f = f.replace('#include <color_fragment>', '#include <color_fragment>\n' + GTINT);
         if (o.floret) f = f.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
 { vec4 fm = texture2D(map, vMapUv);
@@ -319,13 +327,13 @@ objectNormal = normalize(vec3(-4.0 * aShape.x * position.x, 1.0, -4.0 * aShape.x
   diffuseColor.rgb *= fm.r * 1.25;
 #endif
 }`);
-        if (o.puff) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normalize(vNormal), normal, 0.3));');
+        if (o.puff) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normalize(vNormal), normal, mix(0.66, 0.16, smoothstep(9.0, 38.0, distance(cameraPosition, vWPos)))));');   // leaf by leaf close to, one rounded mass from afar
         if (o.tri) f = f.replace('#include <map_fragment>', TRI_MAP).replace('#include <normal_fragment_maps>', TRI_NORMAL)
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(tarm.g * mix(1.0, 0.22, uWet), 0.05, 1.0);');
         // alpha-to-coverage: turn the alpha-test edge into a one-pixel coverage ramp, so MSAA smooths every leaf outline
         // far away, where the texture is minified and its alpha averages out, the raw alpha is used so foliage keeps its density
         if (a2c) f = f.replace('#include <alphatest_fragment>', `float a2cMl = log2(max(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * uTexSz + 1e-6);
-float a2cA = clamp(mix((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, diffuseColor.a * 1.9, smoothstep(0.8, 2.6, a2cMl)), 0.0, 1.0); if (a2cA <= 0.02) discard;`)
+${o.puff ? 'diffuseColor.a *= smoothstep(0.06, 0.30, abs(dot(normalize(cross(dFdx(vWPos), dFdy(vWPos))), normalize(cameraPosition - vWPos))));   // a spray seen edge on thins to nothing, instead of smearing\n' : ''}float a2cA = clamp(mix((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, diffuseColor.a * ${(o.dense || 1.9).toFixed(2)}, smoothstep(0.8, 2.6, a2cMl)), 0.0, 1.0); if (a2cA <= uEdge) discard;`)
           .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = a2cA;');
         sh.fragmentShader = f;
       }
@@ -411,7 +419,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     return false; };
 
   // ---------------------------------------------------------------- ground masks
-  // mask 1: R lawn, G bed soil, B gravel (black = setts paving).  mask 2: R setts edging, G contact shadow, B wetness.
+  // mask 1: R lawn, G bed soil, B gravel (black = laid stone).  mask 2: R free, G contact shadow, B wetness.
   const MS = lite ? 2048 : 3072, [mc, mg] = canvas(MS, MS), [m2c, m2] = canvas(MS, MS);
   const px = v => (v - MAP.x0) / MAP.s * MS, pz = v => (v - MAP.z0) / MAP.s * MS, pl = m => m / MAP.s * MS;
   const LAWN = 'rgb(255,0,0)', SOIL = 'rgb(0,255,0)', GRAV = 'rgb(0,0,255)', SETT = 'rgb(0,0,0)';
@@ -422,8 +430,6 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     stroke: (g, pts, w, closed, grow = 0) => { g.lineWidth = pl(w + grow); g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(px(p[0]), pz(p[1])) : g.moveTo(px(p[0]), pz(p[1]))); if (closed) g.closePath(); g.stroke(); },
   };
   const fill = (kind, col, ...a) => { mg.fillStyle = mg.strokeStyle = col; shapes[kind](mg, ...a); };
-  // gravel is edged with a 23 cm band of setts: the edging mask is the same shape, grown
-  const gravel = (kind, ...a) => { fill(kind, GRAV, ...a); m2.save(); m2.globalCompositeOperation = 'lighter'; m2.fillStyle = m2.strokeStyle = 'rgb(255,0,0)'; shapes[kind](m2, ...a, 0.46); m2.restore(); };
   const loopXY = layout.loopS.map(s => [s.x, s.z]);
   mg.fillStyle = LAWN; mg.fillRect(0, 0, MS, MS);
   fill('rect', SOIL, B.x0, B.z0, B.x1, B.z1);
@@ -431,13 +437,13 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   fill('rect', SOIL, -5.75, 38.3, 5.75, 46.8);                                   // entrance double border
   fill('rect', SOIL, -6.4, 18.6, 6.4, 36.4);                                     // canal garden beds
   mg.strokeStyle = SOIL; mg.lineWidth = pl(1.3); mg.beginPath(); mg.arc(px(0), pz(0), pl(ring.r), 0, TAU); mg.stroke();
-  gravel('circ', 0, 0, 12.75); fill('circ', SOIL, 0, 0, 11.75);
-  m2.save(); m2.globalCompositeOperation = 'multiply'; m2.fillStyle = 'rgb(0,255,255)'; shapes.circ(m2, 0, 0, 11.52); m2.restore();   // no edging inside the parterre
-  gravel('rect', -1.6, -13.9, 1.6, 13.9); gravel('rect', -13.9, -1.6, 13.9, 1.6); fill('circ', SETT, 0, 0, ring.apron);
-  gravel('rect', -3.55, 18.2, 3.55, 36.8); gravel('rect', -1.6, 12.4, 1.6, 18.4); gravel('rect', -1.6, 36.6, 1.6, 55.3); gravel('rect', -4.2, 50.4, 4.2, 55.3);
-  for (const s of [-1, 1]) { gravel('rect', Math.min(s * 12.4, s * 21), -1.5, Math.max(s * 12.4, s * 21), 1.5); gravel('circ', s * 17.2, 0, 3.7); }
-  gravel('rect', -1.5, -25, 1.5, -12.4); gravel('circ', layout.bench.x, layout.bench.z + 0.9, 2.5);
-  gravel('stroke', loopXY, 3.0, true);
+  // the walks: first a narrow bed of earth along both sides of each, for its kerb to stand in (ground.js), then the gravel itself
+  const WALKS = [['circ', 0, 0, 12.75], ['rect', -1.6, -13.9, 1.6, 13.9], ['rect', -13.9, -1.6, 13.9, 1.6], ['rect', -3.55, 18.2, 3.55, 36.8], ['rect', -1.6, 12.4, 1.6, 18.4], ['rect', -1.6, 36.6, 1.6, 55.3], ['rect', -4.2, 50.4, 4.2, 55.3],
+    ...[-1, 1].flatMap(s => [['rect', Math.min(s * 12.4, s * 21), -1.5, Math.max(s * 12.4, s * 21), 1.5], ['circ', s * 17.2, 0, 3.7]]), ['rect', -1.5, -25, 1.5, -12.4], ['circ', layout.bench.x, layout.bench.z + 0.9, 2.5]];
+  for (const w of WALKS) fill(w[0], SOIL, ...w.slice(1), 0.34); fill('stroke', SOIL, loopXY, 3.0, true, 0.34);
+  fill(...[WALKS[0][0], GRAV, ...WALKS[0].slice(1)]); fill('circ', SOIL, 0, 0, 11.75);
+  for (const w of WALKS.slice(1)) fill(w[0], GRAV, ...w.slice(1)); fill('stroke', GRAV, loopXY, 3.0, true);
+  fill('circ', SETT, 0, 0, ring.apron); for (const s of [-1, 1]) fill('circ', SETT, s * 17.2, 0, 3.12);   // laid stone round the great fountain, and a band of it round each bowl
   // contact shadows and wet patches are painted as things are added
   const aoBlob = (x, z, r, a) => { const g = m2.createRadialGradient(px(x), pz(z), 0, px(x), pz(z), pl(r)); const c = Math.round(255 * (1 - a)); g.addColorStop(0, `rgba(255,${c},255,1)`); g.addColorStop(0.55, `rgba(255,${c},255,0.6)`); g.addColorStop(1, `rgba(255,${c},255,0)`);
     m2.globalCompositeOperation = 'multiply'; m2.fillStyle = g; m2.fillRect(px(x) - pl(r), pz(z) - pl(r), pl(r) * 2, pl(r) * 2); };
@@ -467,142 +473,8 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   U.uSeasonTint = U.uSeasonTint || { value: new V3(1, 1, 1) };
   const MASKUV = `vec2 muv = vec2((gq.x - (${MAP.x0.toFixed(1)})) / ${MAP.s.toFixed(1)}, 1.0 - (gq.y - (${MAP.z0.toFixed(1)})) / ${MAP.s.toFixed(1)}); bool mout = muv.x < 0.0 || muv.y < 0.0 || muv.x > 1.0 || muv.y > 1.0;`;
 
-  // ---------------------------------------------------------------- ground: four scanned materials blended by the masks
-  const G = { lawn: TX.sparse_grass, soil: TX.yellow_flower_mulch, grav: TX.gravel_floor, sett: TX.cobblestone_square };
-  const groundMat = P.std({ color: 0xffffff, roughness: 1 }, {
-    key: 'ground', extra: sh => {
-      // nine textures here + two masks + light map + shadow map + environment = 14 samplers: many GPUs (Apple's included) stop at 16
-      Object.assign(sh.uniforms, { tLD: { value: G.lawn.diff }, tSD: { value: G.soil.diff }, tSN: { value: G.soil.nor },
-        tGD: { value: G.grav.diff }, tGN: { value: G.grav.nor }, tGA: { value: G.grav.arm }, tPD: { value: G.sett.diff }, tPN: { value: G.sett.nor }, tPA: { value: G.sett.arm } });
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform sampler2D uGroundMask, uGroundMask2, uOwnMask, tLD, tSD, tSN, tGD, tGN, tGA, tPD, tPN, tPA; uniform vec4 uMeadow[2]; uniform vec3 uSeasonTint;
-${FIELD_GLSL}`)
-        .replace('#include <map_fragment>', `
-vec2 gq = vWPos.xz; ${MASKUV}
-vec4 gm = texture2D(uGroundMask, muv), g2 = texture2D(uGroundMask2, muv);
-float gcore = smoothstep(0.5, 0.95, texture2D(uGroundMask, muv, 5.0).b);   // 1 along the trodden middle of a path, falling to 0 at its edges
-if (mout) { gm = vec4(1.0, 0.0, 0.0, 1.0); g2 = vec4(0.0, 1.0, 0.0, 1.0); gcore = 1.0; }
-float nz = vnoise(gq * 6.0) - 0.5, nz2 = vnoise(gq * 21.0) - 0.5;
-float wA = smoothstep(0.45, 0.62, 1.0 - (gm.r + gm.g + gm.b));
-float wG = smoothstep(0.36, 0.6, gm.b + nz * 0.24 + nz2 * 0.12) * (1.0 - wA);
-float wE = smoothstep(0.3, 0.55, g2.r) * (1.0 - wG);
-float wP = max(wA, wE);
-float wS = smoothstep(0.36, 0.6, gm.g + nz * 0.2) * (1.0 - wG) * (1.0 - wP);
-float wL = max(0.0, 1.0 - wG - wS - wP);
-float mead = 0.0;
-for (int i = 0; i < 2; i++) mead = max(mead, 1.0 - smoothstep(uMeadow[i].z - 1.6, uMeadow[i].z, distance(gq, uMeadow[i].xy)));
-if (length(gq - vec2(0.0, 12.0)) > landEdge(gq) - 0.55 * vnoise(gq * 1.3)) discard;   // the turf is torn off where the land ends
-if (texture2D(uOwnMask, (gq - vec2(${OWNM.x0.toFixed(1)}, ${OWNM.z0.toFixed(1)})) / ${OWNM.s.toFixed(1)}).g > 0.3) discard;   // and cut away over the brook and the pond, whose banks are their own mesh
-float fld0 = fieldF(gq), gsw = swathF(gq);   // beyond the wall line the lawn runs out into field: mown, with swaths of meadow
-float fld = fld0 * mix(0.3, 1.0, gsw);
-float gmacro = 0.82 + 0.36 * vnoise(gq * 0.13) * (0.7 + 0.3 * vnoise(gq * 0.7));
-vec2 uvL = gq / 1.7, uvS = gq / 1.5, uvG = gq / 1.45, uvP = gq / 1.25, uvG2 = vec2(gq.y, -gq.x) / 2.3 + 0.37;
-float gmix = smoothstep(0.35, 0.65, vnoise(gq * 0.45));
-float gstripe = sin(gq.x * 3.14159 / 1.5); gstripe = clamp(gstripe * 4.0, -1.0, 1.0) * (1.0 - mead) * (1.0 - fld0);
-vec3 tl0 = texture2D(tLD, uvL).rgb; float tsoil = smoothstep(-0.02, 0.07, tl0.r - tl0.g);   // the scan is sparse grass on bare earth: the earth is turned to dense turf
-vec3 cL = mix(tl0 * vec3(0.74, 1.0, 0.46) * 1.08, dot(tl0, vec3(0.3, 0.55, 0.15)) * vec3(0.4, 0.74, 0.2) * 1.2, 0.5 + 0.45 * tsoil) * (1.0 + 0.09 * gstripe) * gmacro * mix(vec3(1.0), vec3(1.2, 1.05, 0.7), mead * 0.6) * mix(vec3(1.0), vec3(0.62, 0.86, 0.5) * (0.8 + 0.3 * vnoise(gq * 0.09)), fld) * uSeasonTint;
-{ vec3 tl = texture2D(tLD, uvL).rgb;   // the field: the same turf seen through long grass, so it takes the blades' green and no soil shows between them
-  cL = mix(cL, dot(tl, vec3(0.333)) * vec3(0.30, 0.62, 0.14) * (0.8 + 0.35 * vnoise(gq * 0.09)) * gmacro * uSeasonTint, fld); }
-cL *= mix(vec3(1.0), vec3(1.12, 1.02, 0.8), workF(gq));
-vec3 cS = texture2D(tSD, uvS).rgb * (0.85 + 0.3 * vnoise(gq * 0.6)) * 0.85;
-vec3 cG = pow(mix(texture2D(tGD, uvG).rgb, texture2D(tGD, uvG2).rgb, gmix), vec3(1.4)) * vec3(0.9, 0.82, 0.7) * (0.8 + 0.3 * vnoise(gq * 0.35));
-float gmac = vnoise(gq * 0.9) * 0.6 + vnoise(gq * 3.1) * 0.4;
-cG *= mix(0.72, 1.16, gcore) * (0.84 + 0.32 * gmac);   // pale and compacted where feet go, darker and damper at the sides, patchy everywhere
-cG = mix(cG, vec3(0.1, 0.105, 0.05) * (0.7 + 0.6 * gmac), (1.0 - gcore) * smoothstep(0.45, 0.8, vnoise(gq * 2.3 + 11.0)) * 0.55);   // moss and leaf litter creeping in from the edges
-vec3 cP = texture2D(tPD, uvP).rgb * 0.95;
-vec3 aL = vec3(1.0, 0.92, 0.0), aS = vec3(1.0, 0.94, 0.0), aG = mix(texture2D(tGA, uvG).rgb, texture2D(tGA, uvG2).rgb, gmix), aP = texture2D(tPA, uvP).rgb;
-vec3 gArm = aL * wL + aS * wS + aG * wG + aP * wP;
-vec3 gN = vec3(0.0, 0.0, 1.0) * wL + (texture2D(tSN, uvS).xyz * 2.0 - 1.0) * wS + (texture2D(tGN, uvG).xyz * 2.0 - 1.0) * vec3(1.9, 1.9, 1.0) * wG + (texture2D(tPN, uvP).xyz * 2.0 - 1.0) * wP * 1.2;
-float gWet = g2.b * (wG + wP + wS * 0.5);
-vec3 gAlb = (cL * wL + cS * wS + cG * wG + cP * wP) * mix(1.0, gArm.r, 0.8 - 0.4 * wL) * mix(1.0, g2.g, 0.9) * mix(1.0, 0.55, gWet);
-diffuseColor.rgb *= gAlb;`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(max(gArm.g, 0.8), 0.16, gWet * 0.85), 0.05, 1.0);')
-        .replace('#include <normal_fragment_maps>', '{ vec3 fn = fieldN(gq); normal = normalize((viewMatrix * vec4(normalize(vec3(gN.x, gN.z + 0.35, gN.y) + vec3(fn.x, 0.0, fn.z) * 1.35), 0.0)).xyz); }');
-    },
-  });
-  groundMat.envMapIntensity = 0.35;   // gravel in shade should not mirror the sky
-  const ground = new THREE.Mesh(groundGeometry(), groundMat);   // out to the bubble's rim, rolling beyond the plateau (field.js)
-  ground.receiveShadow = true; scene.add(ground);
-
-  // ---------------------------------------------------------------- lawn: two tiers of GPU grass blades that follow the walker
-  let grass;
-  {
-    // Three rings of blades round the walker (12, 28 and 80 m across), drawn as ONE sward: past two metres the blades thin out smoothly
-    // (as 1/d²) while each widens a little (as √d), so there is no ring where one tier hands over to the next: the old two tiers
-    // dropped from 1,240 blades a square metre to 70 at five metres out, a circle that followed you about. Which blades are kept is
-    // each blade's own dice against the density wanted there, and a blade near its threshold is short, so they grow in as you approach
-    // and never pop. Far blades turn to face you. Mown grass is too short to see past about 15 m and shrinks away into the turf under
-    // it between 9 and 17 m; tall meadow grass carries on, thinning away over 27 to 39 m.
-    const N0 = Math.round((lite ? 46000 : 150000) * grassScale), N1 = Math.round((lite ? 39000 : 126000) * grassScale), N2 = Math.round((lite ? 38000 : 125000) * grassScale), N = N0 + N1 + N2, T0 = 12, T1 = 28, T2 = 80;
-    const RHO = [N0 / (T0 * T0), N1 / (T1 * T1), N2 / (T2 * T2)], DREF = 2.2, WS = Math.min(2, Math.max(1, Math.sqrt(1040 / RHO[0])));   // fewer blades (phones): wider ones
-    const geo = new THREE.InstancedBufferGeometry(), pos = [], idx = [];
-    for (let k = 0; k < 4; k++) pos.push(-0.5, k / 4, 0, 0.5, k / 4, 0); pos.push(0, 1, 0);
-    for (let k = 0; k < 3; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } idx.push(6, 7, 8);
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(27).fill(0).map((_, i) => i % 3 === 2 ? 1 : 0), 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(new Array(27).fill(1), 3));
-    geo.setIndex(idx);
-    const off = new Float32Array(N * 4), tier = new Float32Array(N);
-    for (let i = 0; i < N; i++) { off[i * 4] = rng(); off[i * 4 + 1] = rng(); off[i * 4 + 2] = rng(); off[i * 4 + 3] = rng(); tier[i] = i < N0 ? 0 : i < N0 + N1 ? 1 : 2; }
-    geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4)); geo.setAttribute('aTier', new THREE.InstancedBufferAttribute(tier, 1));
-    geo.instanceCount = N;
-    U.uCam = U.uCam || { value: new V3() };
-    const mat = P.std({ color: 0xffffff, roughness: 0.5, side: THREE.DoubleSide, vertexColors: true }, {
-      key: 'grass', translucent: true, extra: sh => {
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-attribute vec4 aOff; attribute float aTier; uniform vec3 uCam; uniform sampler2D uGroundMask, uOwnMask; uniform vec4 uMeadow[2]; uniform vec3 uSeasonTint;
-${FIELD_GLSL}
-float ghash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float gnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ghash(i), ghash(i + vec2(1, 0)), f.x), mix(ghash(i + vec2(0, 1)), ghash(i + vec2(1, 1)), f.x), f.y); }`)
-          .replace('#include <beginnormal_vertex>', `
-float tile = aTier < 0.5 ? ${T0.toFixed(1)} : aTier < 1.5 ? ${T1.toFixed(1)} : ${T2.toFixed(1)};
-vec2 gc = uCam.xz;
-vec2 gq = gc + mod(aOff.xy * tile - gc + 0.5 * tile, tile) - 0.5 * tile;
-${MASKUV}
-float lawn = mout ? 1.0 : texture2D(uGroundMask, muv).r;
-float mead = 0.0;
-for (int i = 0; i < 2; i++) mead = max(mead, 1.0 - smoothstep(uMeadow[i].z - 1.6, uMeadow[i].z, distance(gq, uMeadow[i].xy)));
-float gmead0 = mead;                  // the garden's own meadows go to straw at the tips; the field stays green
-float gsw = swathF(gq);
-mead = max(mead, fieldF(gq) * mix(0.06, 0.6 + 0.4 * gnoise(gq * 0.11), gsw));   // the field: mown like the lawn, with swaths of tall meadow
-float gwork = workF(gq); mead *= 1.0 - 0.95 * gwork;
-vec4 gom = texture2D(uOwnMask, (gq - vec2(${OWNM.x0.toFixed(1)}, ${OWNM.z0.toFixed(1)})) / ${OWNM.s.toFixed(1)}); float gown = gom.r; mead *= 1.0 - gown;
-float gd = length(gq - gc);
-float want = ${RHO[0].toFixed(2)} * min(1.0, ${(DREF * DREF).toFixed(2)} / (gd * gd));   // blades per square metre wanted at this distance
-float share = aTier < 0.5 ? 1.0 - smoothstep(3.6, 5.6, gd) : aTier < 1.5 ? smoothstep(3.6, 5.6, gd) * (1.0 - smoothstep(10.0, 13.4, gd)) : smoothstep(10.0, 13.4, gd) * (1.0 - smoothstep(27.0, 39.0, gd));
-float meadK = smoothstep(0.1, 0.4, mead); want = mix(want, ${RHO[0].toFixed(2)}, meadK);   // tall meadow grass keeps every blade each ring has: it is seen from far off
-float keepP = min(1.0, want / (aTier < 0.5 ? ${RHO[0].toFixed(2)} : aTier < 1.5 ? ${RHO[1].toFixed(2)} : ${RHO[2].toFixed(2)})) * share;
-float fade = smoothstep(0.0, 0.3, (keepP - fract(aOff.x * 57.31 + aOff.y * 113.17 + aOff.z * 7.77)) / max(keepP, 1e-3));
-float r1 = aOff.z, r2 = aOff.w, r3 = fract(aOff.z * 91.7 + aOff.w * 37.3);
-float clump = gnoise(gq * 1.6);
-fade *= 1.0 - smoothstep(9.0, 17.0, gd) * (1.0 - meadK);   // mown grass, far off, is the turf's own texture
-float gh = mix(0.05 + 0.055 * r1 + 0.035 * clump, 0.26 + 0.62 * r1, mead) * smoothstep(0.42, 0.7, lawn) * fade * step(length(gq - vec2(0.0, 12.0)), landEdge(gq) - 0.6) * (1.0 - 0.45 * gwork) * (1.0 - 0.7 * gown) * (1.0 - step(0.8, gom.g));   // none in the water; on the banks it grows as anywhere
-float gang = r2 * 6.2831;
-vec2 gside = vec2(cos(gang), sin(gang));
-{ vec2 gv = normalize(gq - gc + vec2(1e-4)), gp = vec2(-gv.y, gv.x); gside = normalize(mix(gside, gp * (dot(gside, gp) < 0.0 ? -1.0 : 1.0), smoothstep(3.0, 9.0, gd))); }   // far blades face you
-vec2 gface = vec2(-gside.y, gside.x);
-float stripe = sign(sin(gq.x * 3.14159 / 1.5));
-vec2 glean = normalize(gface * 0.7 + vec2(0.0, stripe * 0.9 * (1.0 - mead)) + vec2(1e-4));
-float gy = position.y;
-vec3 objectNormal = normalize(vec3(gface.x, 0.0, gface.y) + vec3(gside.x, 0.0, gside.y) * position.x * 1.5 + vec3(0.0, 0.55 + gy * 0.6, 0.0) - vec3(glean.x, 0.0, glean.y) * gy * 0.5);`)
-          .replace('#include <begin_vertex>', `
-float gw = min(mix(0.0052, 0.0085, r3) * ${WS.toFixed(3)} * (1.0 + mead * 0.6) * mix(min(2.4, sqrt(max(1.0, gd / ${DREF.toFixed(1)}))), min(3.6, pow(max(1.0, gd / ${DREF.toFixed(1)}), 0.7)), meadK), max(0.5 * gh, 0.012)) * step(0.004, gh) * (1.0 - pow(gy, 1.6) * 0.9);
-float gbend = (0.22 + 0.4 * r3) * (1.0 + mead * 0.8);
-vec3 transformed = vec3(gq.x, fieldH(gq) - gom.b * 1.5 + gy * gh * (1.0 - 0.22 * gbend * gy), gq.y);
-transformed.xz += gside * position.x * gw * 2.0 + glean * gy * gy * gh * gbend;
-float gph = dot(gq, uWindDir) * 0.8 - uTime * 2.2;
-float gwave = 0.55 + 0.3 * sin(gph) + 0.15 * sin(gph * 2.7 + 1.3);
-transformed.xz += uWindDir * uWind * (0.6 + 1.4 * uGust) * gwave * (0.25 + mead * 1.3) * 0.6 * gy * gy * gh;
-vec3 gbase = vec3(0.022, 0.05, 0.012), gtip = mix(vec3(0.1, 0.17, 0.04), vec3(0.15, 0.2, 0.058), r1);
-gtip = mix(gtip, vec3(0.17, 0.17, 0.055), step(0.86, r3) * 0.8);
-float gsh = mix(pow(gy, 0.8), 0.62 + 0.38 * gy, smoothstep(3.0, 8.0, gd) * (1.0 - meadK));   // mown grass further off has no dark feet: it sits in the turf's own colour, not as dark flecks on it
-vColor = mix(gbase, gtip, gsh) * (0.78 + 0.4 * clump) * (1.0 + 0.1 * stripe * (1.0 - mead)) * uSeasonTint;
-vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + max(0.0, mead - gmead0) * (0.1 + 0.3 * gsw * step(0.55, r3))) * gy);   // some of the meadow's blades carry straw-coloured seed heads`)
-          .replace('#include <color_vertex>', '');
-      },
-    });
-    grass = new THREE.Mesh(geo, mat); grass.frustumCulled = false; grass.receiveShadow = true; scene.add(grass);
-  }
+  // ---------------------------------------------------------------- the ground and the grass on it (ground.js)
+  const { ground, groundMat, grass } = createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale, rng });
 
   // ---------------------------------------------------------------- plants: scanned leaf atlas, painted flower atlas, 3D showpiece flowers
   const CELL = lite ? 224 : 320, PAD = lite ? 6 : 8, SUPER = lite ? 1 : 2;   // one cell per flowering species, about 120 of them
@@ -908,6 +780,7 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
   const BR = TX.castle_brick_02_red;
   const brickMat = P.std({ map: BR.diff, normalMap: BR.nor, aoMap: BR.arm, roughnessMap: BR.arm, roughness: 1, color: 0xe0d6d0 }, { key: 'brick' });
   const metalMat = P.std({ color: 0x1b1c1b, roughness: 0.42, metalness: 0.7 });
+  const kerbN = createKerbs({ scene, layout, lite, mat: stone({ moss: 0.55, color: 0xe6e2d6, scale: 0.9, key: 'kb' }) });
   const addMesh = (geo, mat, x = 0, z = 0, cast = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, 0, z); m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m; };
   // stonework from Blender: geometry with ambient occlusion baked into vertex colours, shaded with the same scanned stone
   const propParts = {}; if (assets.models.props) assets.models.props.traverse(o => { if (o.isMesh) propParts[o.name] = o.geometry; });
@@ -1187,71 +1060,22 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
   }
 
   // ---------------------------------------------------------------- trees: limbs fused in Blender with scanned bark; canopies of leafy twigs, a species each
-  const TREES = [], treeSp = {};
+  const TREES = [], treeSp = {}, canopyLod = [];
+  // a spray is not flat: it arches over along its length and its sides hang a little, so it shows some face from any side
+  const sprayGeo = (() => { const g = new THREE.PlaneGeometry(1, 1, 2, 3).translate(0, 0.5, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i) * 2, y = p.getY(i); p.setZ(i, 0.07 - 0.11 * x * x - 0.17 * y * y); } g.computeVertexNormals(); return g; })();
   const BELT = [];   // the trees that stood just outside the brick wall have gone with it: the wood (field.js) begins beyond the walling yards
   {
-    const BK = TX.bark_brown_02;
-    const barkMat = P.std({ map: BK.diff, normalMap: BK.nor, aoMap: BK.arm, roughnessMap: BK.arm, roughness: 1, normalScale: new THREE.Vector2(1.3, 1.3) }, { sway: 0.02, swayH: 9, key: 'bark' });
     // every species' twig is a cell of one atlas; each leaf on it is coloured, and dropped, by the pigment model (senescence.js, leaves.js)
     U.uLeafAux = { value: TX.trees_atlas_m };
-    const leafM = P.std(cut({ map: TX.trees_atlas, normalMap: TX.trees_atlas_n, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.62, envMapIntensity: 0.45 }),
-      { sway: 0.1, swayH: 6, translucent: true, key: 'treeleaf', grow: true, part: 'leaf', puff: true, atlas: true, extra: sh => patchCanopy(sh, U, false) });
+    const leafM = P.std(cut({ map: TX.trees_atlas, normalMap: TX.trees_atlas_n, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.58, envMapIntensity: 0.55 }),
+      { sway: 0.1, swayH: 6, translucent: true, key: 'treeleaf', grow: true, part: 'leaf', puff: true, atlas: true, dense: 1.25, extra: sh => patchCanopy(sh, U, false) });
     const leafD = P.depth(TX.trees_atlas, { sway: 0.1, swayH: 6, key: 'treeleaf', grow: true, part: 'leaf', atlas: true, extra: sh => patchCanopy(sh, U, true) });
     const spOf = T => SP_INDEX[T.sp || (T.kind === 'weep' ? 'willow' : 'lime')];
     const addTree = (T, pid, inside) => { TREES.push({ x: T.x, z: T.z, gy: heightAt(T.x, T.z), A: T.A, B: T.B, cy: T.cy, sp: spOf(T), pid, inside, k: T.k || 1, r: T.r || 0.15 * (T.s || 1.4) + 0.07, top: T.top || T.cy }); treeSp[pid] = spOf(T); };
-    const pos = [], uvs = [], idx = [], cards = [];
-    const limb = (pts, r0, r1, flare = 0, sides = 10) => {   // pts: V3[]; a smooth tube along a Catmull-Rom curve
-      const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), len = curve.getLength(), n = Math.max(3, Math.ceil(len / (r0 > 0.08 ? 0.3 : 0.22))), base = pos.length / 3;
-      const uRep = Math.max(1, Math.round(TAU * (r0 + r1) / 2 / 0.75)); let nrm = null; const tan = new V3(), bin = new V3(), pt = new V3(), prevT = new V3(), ph = rng() * TAU;
-      for (let j = 0; j <= n; j++) {
-        const t = j / n; curve.getPointAt(t, pt); curve.getTangentAt(t, tan);
-        if (!nrm) nrm = new V3().crossVectors(tan, Math.abs(tan.y) < 0.9 ? _Y : _X).normalize(); else { const ax = new V3().crossVectors(prevT, tan), s = ax.length(); if (s > 1e-5) nrm.applyAxisAngle(ax.multiplyScalar(1 / s), Math.asin(Math.min(1, s))); }
-        prevT.copy(tan); bin.crossVectors(tan, nrm).normalize(); nrm.crossVectors(bin, tan).normalize();
-        const r = lerp(r0, r1, Math.pow(t, 0.8));
-        for (let i = 0; i <= sides; i++) { const a = i / sides * TAU, fl = flare ? 1 + flare * Math.exp(-Math.max(pt.y, 0) * 3.4) * (0.62 + 0.38 * Math.cos(5 * a + ph)) : 1, lump = 1 + 0.05 * Math.sin(a * 3 + t * 9 + ph);
-          pos.push(pt.x + (Math.cos(a) * nrm.x + Math.sin(a) * bin.x) * r * fl * lump, pt.y + (Math.cos(a) * nrm.y + Math.sin(a) * bin.y) * r * fl * lump, pt.z + (Math.cos(a) * nrm.z + Math.sin(a) * bin.z) * r * fl * lump); uvs.push(i / sides * uRep, t * len / 0.75); }
-      }
-      for (let j = 0; j < n; j++) for (let i = 0; i < sides; i++) { const a = base + j * (sides + 1) + i, b = a + 1, c = a + sides + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
-      return curve;
-    };
-    const growTree = (T, detail) => {
-      const tr = PlantArt.rngOf((Math.floor(T.x * 131 + T.z * 71) >>> 0) + 5), R = (a, b) => a + (b - a) * tr();
-      const r0 = 0.15 * T.s + 0.07, top = new V3(T.x + R(-0.25, 0.25), T.h + 0.5, T.z + R(-0.25, 0.25));
-      const tpid = registerPlant('tree', T.x, 0, T.z, T.x, T.cy, T.z);
-      const trunk = limb([new V3(T.x, -0.2, T.z), new V3(T.x + R(-0.06, 0.06), T.h * 0.35, T.z + R(-0.06, 0.06)), new V3(T.x + R(-0.12, 0.12), T.h * 0.7, T.z + R(-0.12, 0.12)), top], r0, r0 * 0.6, 1.5, 14);
-      block(T.x, T.z, r0 + 0.32); aoBlob(T.x, T.z, 1.1, 0.6); aoBlob(T.x, T.z, T.A * 1.25, 0.26);
-      addTree(T, tpid, layout.inWalls(T.x, T.z));
-      const leafAt = (p, dir, s, c = R(0.82, 1.14)) => cards.push({ p: p.clone(), dir: dir.clone(), s, pid: tpid, c, sp: spOf(T), e: Math.min(1, Math.max(0, (c - 0.4) / 0.7)) });
-      const nP = 6 + Math.floor(tr() * 3);
-      for (let k = 0; k < nP; k++) {
-        const th = k / nP * TAU + R(-0.35, 0.35), el = T.kind === 'weep' ? R(0.2, 0.7) : R(-0.1, 0.75), t0 = k === 0 ? 1 : R(0.55, 0.98);
-        const st = trunk.getPointAt(t0), tip = new V3(T.x + Math.cos(th) * T.A * 0.78 * Math.cos(el), T.cy + T.B * 0.7 * Math.sin(el), T.z + Math.sin(th) * T.A * 0.78 * Math.cos(el));
-        if (k === 0) tip.set(T.x + R(-0.4, 0.4), T.cy + T.B * 0.8, T.z + R(-0.4, 0.4));
-        const mid = st.clone().lerp(tip, 0.5).add(new V3(R(-0.2, 0.2), T.A * 0.14, R(-0.2, 0.2))), rp = r0 * R(0.34, 0.46);
-        const prim = limb([st, st.clone().lerp(mid, 0.5).add(new V3(0, 0.1, 0)), mid, tip], rp, 0.022, 0, 8);
-        const nS = detail > 0.6 ? 4 : 2;
-        for (let j = 0; j < nS; j++) {
-          const u = R(0.3, 0.92), sp = prim.getPointAt(u), tg = prim.getTangentAt(u), d = new V3(R(-1, 1), R(-0.25, 0.8), R(-1, 1)).normalize().lerp(tg, 0.45).normalize(), L = T.A * R(0.3, 0.52);
-          const e = sp.clone().addScaledVector(d, L); e.y -= L * 0.12;
-          const sec = limb([sp, sp.clone().lerp(e, 0.5).add(new V3(0, L * 0.12, 0)), e], rp * (1 - u) * 0.7 + 0.014, 0.008, 0, 6);
-          const nT = Math.round(5 * detail) + 2;
-          for (let q2 = 0; q2 < nT; q2++) { const v = R(0.25, 1), tp = sec.getPointAt(v), tt = sec.getTangentAt(v); leafAt(tp, new V3(R(-1, 1), R(-0.7, 0.35), R(-1, 1)).normalize().lerp(tt, 0.35).normalize(), R(0.62, 0.95)); }
-        }
-        for (let q2 = 0; q2 < Math.round(7 * detail) + 2; q2++) { const v = R(0.45, 1), tp = prim.getPointAt(v), tt = prim.getTangentAt(v); leafAt(tp, new V3(R(-1, 1), R(-0.6, 0.5), R(-1, 1)).normalize().lerp(tt, 0.3).normalize(), R(0.65, 1.0)); }
-      }
-      // fill the crown's outer shell so the canopy reads as a solid, layered mass
-      // ... with darker boughs deeper in, so little sky shows through the middle
-      for (let i = 0; i < Math.round(170 * detail); i++) { const d = new V3(R(-1, 1), R(-0.4, 1), R(-1, 1)).normalize(), k = R(0.15, 0.6);
-        leafAt(new V3(T.x + d.x * T.A * k, T.cy + d.y * T.B * k - 0.2, T.z + d.z * T.A * k), new V3(R(-1, 1), R(-0.6, 0.6), R(-1, 1)).normalize(), R(0.9, 1.3), R(0.42, 0.62)); }
-      const nFill = Math.round((420 + T.A * 130) * detail);
-      for (let i = 0; i < nFill; i++) {
-        const d = new V3(R(-1, 1), R(-0.55, 1), R(-1, 1)); if (d.lengthSq() > 1 || d.lengthSq() < 0.05) { i--; continue; } d.normalize();
-        const k = R(0.55, 0.98), p = new V3(T.x + d.x * T.A * k, T.cy + d.y * T.B * k, T.z + d.z * T.A * k);
-        leafAt(p.addScaledVector(d, -0.3), new V3(d.x * 0.8 + R(-0.4, 0.4), R(-0.75, 0.1), d.z * 0.8 + R(-0.4, 0.4)).normalize(), R(0.7, 1.05) * (detail < 0.6 ? 1.5 : 1));
-      }
-    };
-    // --- trees from Blender: three variants, each a fused trunk-and-limb mesh plus a few thousand boughs with baked sky shading
+    const cards = [];
+    // --- trees from Blender: six forms, each a fused trunk-and-limb mesh plus some hundreds of leafy sprays, with how much sky each sees baked in
     const TV = {}, VAR = ['tree_round_a', 'tree_round_b', 'tree_weep', 'tree_birch', 'tree_oak', 'tree_cone'];
+    const OLD_BOUGHS = { tree_round_a: 1706, tree_round_b: 1714, tree_weep: 2039, tree_birch: 1584, tree_oak: 1996, tree_cone: 2076 };
     const NOM = { tree_round_a: [3.25, 7.0], tree_round_b: [3.25, 7.0], tree_weep: [3.25, 7.0], tree_birch: [2.1, 8.1], tree_oak: [4.0, 6.8], tree_cone: [2.5, 8.2] };   // each form's crown radius and top (build_trees.py)
     if (assets.models.trees) assets.models.trees.traverse(o => { if (!o.isMesh) return; const m = /^(tree_.+)_(woodlo|wood|leaves)$/.exec(o.name); if (m) (TV[m[1]] = TV[m[1]] || {})[m[2]] = o.geometry; });
     const blender = VAR.every(k => TV[k] && TV[k].wood && TV[k].leaves && TV[k].leaves.index && TV[k].leaves.attributes.uv), vCards = {}, woodM = {};
@@ -1277,11 +1101,14 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
       const k = T.kind === 'weep' ? VAR[2] : T.kind === 'birch' ? VAR[3] : T.kind === 'oak' ? VAR[4] : T.kind === 'cone' ? VAR[5] : VAR[ihash(Math.floor(T.x * 7), Math.floor(T.z * 7), 3) < 0.5 ? 0 : 1];
       const sxz = T.A / NOM[k][0], M = new THREE.Matrix4().compose(new V3(T.x, heightAt(T.x, T.z), T.z), new Q().setFromAxisAngle(_Y, rng() * TAU), new V3(sxz, (T.cy + T.B) / NOM[k][1], sxz));
       // leaves keep proportion with their tree: one scale per tree (its linear size against the form it was grown from), the same along
-      // every axis, so a tall narrow tree's leaves are not stretched and a tree twice the size carries leaves twice the size
+      // every axis, so a tall narrow tree's leaves are not stretched
       const sy = (T.cy + T.B) / NOM[k][1], kL = Math.cbrt(sxz * sxz * sy); T.k = kL; T.r = TREE_FORM[k].r0 * sxz; T.top = TREE_FORM[k].cy * sy;
       { const wk = far && TV[k].woodlo ? k + '~' : k; woodM[wk].push(M); woodC[wk].push(HABIT[T.sp || (T.kind === 'weep' ? 'willow' : 'lime')].bark); } addTree(T, tpid, layout.inWalls(T.x, T.z));
       // how much sky a bough sees (baked in Blender) is how sunlit its leaves are: the outside of the crown turns first and reddest
-      vCards[k].forEach((c, i) => { if (thin > 1 && (i >> 1) % thin) return; cards.push({ M: boughM(M, c.m, kL), pid: tpid, c: Math.min(1.3, c.c * 1.4) * rr(0.92, 1.08), s: 1, sp: spOf(T), e: Math.pow(Math.min(1, Math.max(0, (c.c - 0.3) / 0.7)), 1.2) }); });
+      const dup = !far && kL > 1.25 ? 2 : 1, kb = dup > 1 ? kL * 0.76 : kL;   // a big tree near by has twice the sprays, each smaller, not bigger leaves
+      for (let d = 0; d < dup; d++) { const Md = d ? M.clone().multiply(new THREE.Matrix4().makeRotationY(2.2)) : M;
+        vCards[k].forEach((c, i) => { if (thin > 1 && i % thin) return; cards.push({ M: boughM(Md, c.m, kb), pid: tpid, c: Math.min(1.25, c.c * 1.35) * (0.93 + 0.14 * ihash(i, Math.floor(T.x * 9 + T.z * 5), 5)), sp: spOf(T), e: Math.pow(Math.min(1, Math.max(0, (c.c - 0.3) / 0.7)), 1.2) }); }); }
+      for (let i = 0; i < OLD_BOUGHS[k] * 2 / thin; i++) rng();   // (the garden's dice, thrown as often as when the crowns were made of small boughs: every bed stays planted as it was)
     };
     if (blender) {
       const thin = lite ? 2 : 1;
@@ -1292,26 +1119,25 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
         // unless the graphics setting says half. A bough is never enlarged to fill a crown: where more cover is wanted, it gets more leaves.
         const far = beyondWall(x, z) > 20;
         plantTree({ x, z, h, s: rr(1.2, 1.7), cy: h + rr(1.8, 2.6) * tall, A: A * wide, B: A * rr(0.75, 0.95) * tall, kind, sp }, far && !woodFull ? thin * 2 : thin, far); }
-      const barkT = P.std({ map: BK.diff, normalMap: BK.nor, roughness: 1, vertexColors: true, color: new THREE.Color(1.25, 1.2, 1.15) }, { tri: { arm: BK.arm, scale: 0.9, moss: 0.4 }, sway: 0.02, swayH: 9, key: 'barkT' });
-      treeKit = { TV, vCards, barkT, leafM, leafD, cardGeo };   // for the trees you plant (arbor.js)
+      // bark: a scan for each form, laid on from three sides
+      const one = new THREE.DataTexture(new Uint8Array([255, 235, 0, 255]), 1, 1); one.needsUpdate = true; const barks = {};
+      const barkT = k => { const f = k.replace(/^tree_|~$/g, '').split('_')[0]; return barks[f] || (barks[f] = P.std({ map: TX[`bark_${f}_c`], normalMap: TX[`bark_${f}_n`], roughness: 1, vertexColors: true }, { tri: { arm: one, scale: f === 'birch' ? 0.95 : 0.7, moss: f === 'birch' ? 0.1 : 0.4 }, sway: 0.02, swayH: 9, key: 'barkT' })); };
+      treeKit = { TV, vCards, barkT, leafM, leafD, cardGeo: sprayGeo };   // for the trees you plant (arbor.js)
       const bc = new THREE.Color();
-      for (const k of [...VAR, ...VAR.map(v => v + '~')]) { if (!woodM[k].length) continue; const lo = k.endsWith('~'), im = new THREE.InstancedMesh(lo ? TV[k.slice(0, -1)].woodlo : TV[k].wood, barkT, woodM[k].length); woodM[k].forEach((M, i) => { im.setMatrixAt(i, M); im.setColorAt(i, bc.setRGB(...woodC[k][i])); }); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im); }
-    } else
-    for (const T of treeSpecs) growTree(T, lite ? 0.55 : 1);
-    // a belt of trees beyond the wall
-    if (!blender) for (const [x, z, A, sp] of [...BELT, ...FIELD_TREES]) { const h = rr(3.4, 4.6); growTree({ x, z, h, s: rr(1.2, 1.7), cy: h + rr(1.8, 2.6), A, B: A * rr(0.75, 0.95), kind: 'round', sp }, lite ? 0.3 : 0.5); }
-    const wood = new THREE.BufferGeometry(); wood.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wood.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); wood.setIndex(idx); wood.computeVertexNormals();
-    if (idx.length) { const wm = new THREE.Mesh(wood, barkMat); wm.castShadow = wm.receiveShadow = true; wm.frustumCulled = false; scene.add(wm); }
-    const g = cardGeo.clone(); g.setAttribute('aPlant', new THREE.InstancedBufferAttribute(Float32Array.from(cards.map(c => c.pid)), 1));
-    g.setAttribute('aRect', new THREE.InstancedBufferAttribute(Float32Array.from(cards.flatMap(c => twigRect(c.sp))), 4)); g.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(Float32Array.from(cards.flatMap(c => [c.e, rng()])), 2));
-    const im = new THREE.InstancedMesh(g, leafM, cards.length), m = new THREE.Matrix4(), q = new Q(), s = new V3(), yv = new V3(), zv = new V3(), xv = new V3(), bm = new THREE.Matrix4(), col = new THREE.Color();
-    cards.forEach((c, i) => {
-      if (c.M) { im.setMatrixAt(i, c.s === 1 ? c.M : m.copy(c.M).scale(s.setScalar(c.s))); im.setColorAt(i, col.setRGB(c.c, c.c, c.c)); return; }
-      yv.copy(c.dir); zv.set(rr(-0.5, 0.5), 1, rr(-0.5, 0.5)); zv.addScaledVector(yv, -zv.dot(yv)); if (zv.lengthSq() < 1e-4) zv.set(1, 0, 0); zv.normalize(); xv.crossVectors(yv, zv);
-      bm.makeBasis(xv, yv, zv); q.setFromRotationMatrix(bm); s.setScalar(c.s); m.compose(c.p, q, s); im.setMatrixAt(i, m); im.setColorAt(i, col.setRGB(c.c, c.c, c.c));
-    });
-    im.customDepthMaterial = leafD; im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
-    console.log(`[garden] trees: ${blender ? 'Blender variants' : 'procedural'}, ${cards.length} boughs`);
+      for (const k of [...VAR, ...VAR.map(v => v + '~')]) { const lo = k.endsWith('~'), by = new Map(); woodM[k].forEach((M, i) => { const q = Math.floor(M.elements[12] / 40) + ',' + Math.floor(M.elements[14] / 40); if (!by.has(q)) by.set(q, []); by.get(q).push(i); });
+        for (const I of by.values()) { const im = new THREE.InstancedMesh(lo ? TV[k.slice(0, -1)].woodlo : TV[k].wood, barkT(k), I.length); I.forEach((i, j) => { im.setMatrixAt(j, woodM[k][i]); im.setColorAt(j, bc.setRGB(...woodC[k][i])); }); im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); im.boundingSphere.radius += 0.5; scene.add(im); } }
+    }
+    // by 26 m squares, so only what is in view is drawn; past forty-odd metres a spray is drawn flat
+    const cells = new Map(); cards.forEach(c => { const e = c.M.elements, k = Math.floor(e[12] / 26) + ',' + Math.floor(e[14] / 26); let L = cells.get(k); if (!L) cells.set(k, L = []); L.push(c); });
+    const flat = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, -0.02), col = new THREE.Color();
+    for (const L of cells.values()) { const n = L.length, at = { aPlant: [new Float32Array(n), 1], aRect: [new Float32Array(n * 4), 4], aLeaf: [new Float32Array(n * 2), 2] }, pair = [];
+      L.forEach((c, i) => { at.aPlant[0][i] = c.pid; at.aRect[0].set(twigRect(c.sp), i * 4); at.aLeaf[0].set([c.e, ihash(i, L.length, 11)], i * 2); });
+      for (const k in at) at[k] = new THREE.InstancedBufferAttribute(...at[k]);
+      for (const base of [sprayGeo, flat]) { const g = base.clone(); for (const k in at) g.setAttribute(k, at[k]); const im = new THREE.InstancedMesh(g, leafM, n);
+        if (pair.length) { im.instanceMatrix = pair[0].instanceMatrix; im.instanceColor = pair[0].instanceColor; } else L.forEach((c, i) => { im.setMatrixAt(i, c.M); im.setColorAt(i, col.setRGB(c.c, c.c, c.c)); });
+        im.customDepthMaterial = leafD; im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); im.boundingSphere.radius += 0.8; scene.add(im); pair.push(im); }
+      pair[1].visible = false; canopyLod.push(pair); }
+    console.log(`[garden] trees: ${TREES.length}, ${cards.length} sprays`);
   }
 
   // ---------------------------------------------------------------- planting
@@ -1503,7 +1329,7 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
   // the year's leaf model: a table of every leaf class's pigments by day, and each species' fall
   const leafTab = new THREE.DataTexture(new Uint8Array((ND + 1) * SPECIES.length * NC * 4), ND + 1, SPECIES.length * NC, THREE.RGBAFormat, THREE.UnsignedByteType);
   leafTab.magFilter = leafTab.minFilter = THREE.NearestFilter; leafTab.generateMipmaps = false; leafTab.needsUpdate = true; U.uLeafTab = { value: leafTab };
-  const brook = createBrook({ U, COMMON, P, gravel: G.grav, wn: TX.waternormals, lite, bridge: assets.models.bridge }); scene.add(brook.group);
+  const brook = createBrook({ U, COMMON, P, gravel: { diff: TX.gr_lime_c, nor: TX.gr_chip_n }, wn: TX.waternormals, lite, bridge: assets.models.bridge }); scene.add(brook.group);
   if (assets.models.bridge) for (const d of BROOK.decks) if (d.kind === 'bridge') {   // the footbridges' side rails are solid: you leave a bridge by its ends
     const th = Math.atan2(-d.tx, -d.tz), c = Math.cos(th), sn = Math.sin(th), S = d.across, W = d.along;
     for (const side of [-1, 1]) { const z = side * (W / 2 + 0.065); for (let x = -S / 2 + 0.1; x <= S / 2 - 0.1; x += 0.15) blockWall(d.x + x * c + z * sn, d.z - x * sn + z * c, 0.12); } }
@@ -1645,6 +1471,7 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
     sheetT.offset.y = (sheetT.offset.y - dt * 1.5) % 1; foamT.offset.x = (foamT.offset.x + dt * 0.05) % 1;
     TX.waternormals.offset.set(t * 0.011, t * 0.017);
     const cx = camera.position.x, cz = camera.position.z;
+    for (const [a, b] of canopyLod) { const q = a.boundingSphere, far = Math.hypot(q.center.x - cx, q.center.z - cz) - q.radius * 0.7 > 40; a.visible = !far; b.visible = far; }
     for (const ch of chunks) {
       const d = Math.hypot(ch.x - cx, ch.z - cz);
       for (const M of ch.meshes) {
@@ -1661,13 +1488,13 @@ vColor = mix(vColor, vec3(0.3, 0.26, 0.1) * (0.7 + 0.5 * r1), (gmead0 * 0.55 + m
     if (reflRT.width !== w || reflRT.height !== h) reflRT.setSize(w, h);
     reflCam.copy(camera); reflCam.layers.set(0); reflCam.layers.enable(3);
     reflCam.position.y = 2 * WATER_Y - camera.position.y; reflCam.rotation.set(-camera.rotation.x, camera.rotation.y, 0, 'YXZ'); reflCam.updateMatrixWorld();
-    grass.visible = false; for (const wm of waterMeshes) wm.visible = false;
+    const ed0 = U.uEdge.value; U.uEdge.value = 0.5; grass.visible = false; for (const wm of waterMeshes) wm.visible = false;
     const hidden = [];
     for (const ch of chunks) if (Math.hypot(ch.x - cx, ch.z - cz) > 34) for (const M of ch.meshes) if (M.mesh.visible) { M.mesh.visible = false; hidden.push(M.mesh); }
     const px0 = U.uPx.value; U.uPx.value = px0 * reflScale;
     renderer.clippingPlanes = clipPlane;
     renderer.setRenderTarget(reflRT); renderer.render(scene, reflCam);
-    renderer.clippingPlanes = []; U.uPx.value = px0; grass.visible = true; for (const m of hidden) m.visible = true; for (const wm of waterMeshes) wm.visible = true;
+    renderer.clippingPlanes = []; U.uPx.value = px0; U.uEdge.value = ed0; grass.visible = true; for (const m of hidden) m.visible = true; for (const wm of waterMeshes) wm.visible = true;
   }
   /** Where the plants of one species stand ([x, z, pid]), nearest a point first: for tests and screenshots. */
   const plantsOf = (k, x = 0, z = 0) => PT.k.map((kk, i) => [kk, PT.x[i], PT.z[i], i]).filter(r => r[0] === k && !PT.gone[r[3]]).map(r => r.slice(1)).sort((a, b) => (a[0] - x) ** 2 + (a[1] - z) ** 2 - (b[0] - x) ** 2 - (b[1] - z) ** 2);
