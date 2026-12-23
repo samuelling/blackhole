@@ -7,6 +7,7 @@
 <title>Garden of Delight</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One+SC&family=Spline+Sans:wght@600&text=MEGAzine&display=swap" rel="stylesheet">
 <style>
   :root { --ink:#e9e4da; --dim:rgba(233,228,218,.55); --faint:rgba(233,228,218,.28); }
   * { box-sizing:border-box; margin:0; padding:0; }
@@ -20,7 +21,7 @@
   #intro h1 { margin-bottom:34px; }
   @media (max-aspect-ratio: 1/1) { #intro { align-items:flex-start; justify-content:center; padding:5vh 0 0; background:linear-gradient(180deg, rgba(0,0,0,.8) 0%, rgba(0,0,0,.5) 40%, rgba(0,0,0,0) 62%); }
     #intro .card { text-align:center; padding:24px 26px; } #intro .sub { font-size:16px; margin-bottom:20px; } #enterMp, #story { margin-left:auto; margin-right:auto; } }
-  #intro.gone { opacity:0; pointer-events:none; }
+  #intro.gone { opacity:0; pointer-events:none; visibility:hidden; transition:opacity 1.6s ease, visibility 0s 1.6s; }   /* (gone for the keyboard too: nothing on it can be tabbed to from the garden) */
   .card { max-width:470px; padding:44px 0; text-align:left; }
   .kicker { font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:.32em; text-transform:uppercase; color:var(--dim); }
   h1 { font-weight:400; font-size:clamp(46px,9vw,78px); letter-spacing:.02em; margin:10px 0 18px; line-height:1; }
@@ -35,6 +36,14 @@
     background:transparent; border:none; padding:8px 26px; cursor:pointer; }
   #enterMp:hover, #story:hover { color:var(--ink); }
   #story { display:block; margin-top:2px; font-family:'IBM Plex Mono',monospace; font-size:10px; letter-spacing:.24em; text-transform:uppercase; color:var(--dim); opacity:.75; background:transparent; border:none; padding:8px 26px; cursor:pointer; }
+  /* whose it is, in the corner: the mark as it stands on megazine.org and FlowScape, printed twice and a hair out of register. The words beside it are in the garden's own hand */
+  #mega { position:absolute; right:max(20px, calc(env(safe-area-inset-right) + 12px)); bottom:max(22px, calc(env(safe-area-inset-bottom) + 14px)); padding:8px 10px 6px; color:var(--ink); text-decoration:none; white-space:nowrap;
+    font:500 19px/1 'Cormorant Garamond',Georgia,serif; text-shadow:0 0 14px #000, 0 0 4px rgba(0,0,0,.7); }
+  #mega b { font:400 25px/1 'Bowlby One SC','Arial Black',Impact,sans-serif; letter-spacing:-.01em; margin:0 3px 0 4px; color:#ecebe5; text-shadow:1.6px 1.2px 0 #f2369b; vertical-align:-3px; }
+  #mega i { font:600 .6em/1 'Spline Sans','Helvetica Neue',Arial,sans-serif; letter-spacing:-.04em; vertical-align:.62em; margin-left:.08em; color:#7db0ff; text-shadow:1.2px .9px 0 #f2369b; }
+  #mega:hover b { text-shadow:-1.6px 1.2px 0 #f2369b; }
+  #mega:focus-visible { outline:1px solid var(--ink); outline-offset:3px; border-radius:6px; }
+  @media (max-width:640px), (max-height:480px) { #mega { right:max(12px, calc(env(safe-area-inset-right) + 4px)); bottom:max(6px, calc(env(safe-area-inset-bottom) - 6px)); font-size:16px; } #mega b { font-size:21px; vertical-align:-2px; } }
   .keys { margin-top:26px; font-family:'IBM Plex Mono',monospace; font-size:11px; line-height:1.9; color:var(--faint); letter-spacing:.06em; }
   #hud { position:fixed; inset:0; pointer-events:none; z-index:5; opacity:0; transition:opacity 2s ease 1s; }
   #hud.on { opacity:1; }
@@ -73,6 +82,7 @@
     <button id="story" hidden>the story so far</button>
     <div class="keys" id="keys" hidden></div>
   </div>
+  <a id="mega" href="https://megazine.org/" target="_blank" rel="noopener" aria-label="A MEGAzine production">a <b>MEGA<i>zine</i></b> production</a>
 </div>
 <div id="hud">
   <div id="title">GARDEN OF DELIGHT</div>

@@ -2230,14 +2230,14 @@ function stepSpaceView(dt, eyeY) {
   orbit.idle += dt; if (spaceOn && orbit.idle > 4) orbit.yaw += dt * 0.022 * Math.min(1, (orbit.idle - 4) / 3);
   // the title: the bubble stands to one side of the lettering (below it on a tall screen), far enough off to fit; once you enter it comes to the middle
   const th = Math.tan(THREE.MathUtils.degToRad(48) / 2), wide = camera.aspect >= 1;
-  if (!started) { const lim = wide ? Math.min(0.78 * th, 0.42 * th * camera.aspect) : Math.min(0.85 * th * camera.aspect, 0.45 * th); orbit.dist = Math.min(800, 113 / Math.sin(Math.atan(lim))); }
+  if (!started) { const lim = wide ? Math.min(0.78 * th, 0.42 * th * camera.aspect) : Math.min(0.85 * th * camera.aspect, 0.42 * th); orbit.dist = Math.min(800, 113 / Math.sin(Math.atan(lim))); }
   else if (titleK > 0) titleK = Math.max(0, titleK - dt / 1.8);
   const tk = titleK * titleK * (3 - 2 * titleK);
   _spC.set(CENTRE.x, 0, CENTRE.z); const cp = Math.cos(orbit.pitch);
   _spPos.set(Math.sin(orbit.yaw) * cp, Math.sin(orbit.pitch), Math.cos(orbit.yaw) * cp).multiplyScalar(orbit.dist).add(_spC);
   _spT.copy(_spC);
   if (tk > 0) { _spF.subVectors(_spC, _spPos).normalize(); _spR.crossVectors(_spF, _spUp).normalize();
-    if (wide) _spT.addScaledVector(_spR, -0.42 * orbit.dist * th * camera.aspect * tk); else _spT.addScaledVector(_spUp, 0.48 * orbit.dist * th * tk); }
+    if (wide) _spT.addScaledVector(_spR, -0.42 * orbit.dist * th * camera.aspect * tk).addScaledVector(_spUp, innerHeight < 480 ? -0.07 * orbit.dist * th * tk : 0); else _spT.addScaledVector(_spUp, 0.45 * orbit.dist * th * tk); }   // (on a phone, high enough to stand clear of the mark in the corner)
   _spEye.copy(camera.position); _spQ0.copy(camera.quaternion); _spQ1.setFromRotationMatrix(_spM.lookAt(_spPos, _spT, _spUp));
   camera.position.lerpVectors(_spEye, _spPos, e);
   const er = Math.min(1, spaceT / 0.7), es = er * er * (3 - 2 * er); camera.quaternion.slerpQuaternions(_spQ0, _spQ1, es);   // the view turns to the bubble early in the flight out
