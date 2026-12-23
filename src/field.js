@@ -181,7 +181,7 @@ void main(){
   vec3 c = irid * (pow(1.0 - nv, 3.0) * 0.5 + 0.018) * (0.5 + 0.5 * fbm(q.xy * 3.0 + uTime * 0.03));
   c += vec3(0.62, 0.8, 1.0) * pow(1.0 - nv, 5.0) * 0.85;
   bool sunUp = uSunDir.y > -0.08; vec3 L = sunUp ? uSunDir : uMoonDir;
-  c += (sunUp ? vec3(1.0, 0.94, 0.82) * 3.0 : vec3(0.6, 0.7, 1.0) * 0.7) * pow(max(dot(reflect(-L, N), V), 0.0), 320.0);
+  { float g = max(dot(reflect(-L, N), V), 0.0); c += (sunUp ? vec3(1.0, 0.94, 0.82) : vec3(0.6, 0.7, 1.0) * 0.3) * (9.0 * pow(g, 5200.0) + 0.5 * pow(g, 420.0) + 0.10 * pow(g, 40.0)); }   // a point of light on the skin, and a little haze round it
   float lead = max(dot(N, uHead), 0.0);
   c += vec3(1.0, 0.6, 0.24) * (pow(lead, 3.0) * 0.07 + pow(max(dot(reflect(-uHead, N), V), 0.0), 22.0) * 0.22);
   c += vec3(1.0, 0.78, 0.5) * pow(lead, 9.0) * 0.14 * (0.55 + 0.45 * fbm(q.xz * 7.0 + uTime * 1.6));

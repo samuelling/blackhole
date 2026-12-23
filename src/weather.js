@@ -104,10 +104,10 @@ float shown(vec3 p){ vec3 e = abs(p - vec3(cameraPosition.x, cameraPosition.y + 
 void main(){
   float sp = 0.8 + 0.05 * floor(aSeed.w * 8.0); vec3 p = place(sp);   // speeds in steps, so the fall can wrap without a jump
   vec3 vel = vec3(uVel.x, uVel.y * sp, uVel.z), dirv = normalize(vel);
-  float dist = length(cameraPosition - p), w = max(0.0035, 1.15 * dist / uPx), len = 0.04 * length(vel);   // a streak is what a drop does in a 25th of a second
+  float dist = length(cameraPosition - p), w = max(0.0022, 1.1 * dist / uPx), len = 0.04 * length(vel);   // a streak is what a drop does in a 25th of a second
   vec3 side = normalize(cross(dirv, cameraPosition - p));
   vec3 wp = p + dirv * (position.y - 0.5) * len + side * position.x * w;
-  vA = shown(p) * 0.55 * min(1.0, 0.006 / w + 0.35) * smoothstep(0.25, 1.2, dist); vCol = lightAt(p); vUv = vec2(position.x + 0.5, position.y);
+  vA = shown(p) * 0.5 * min(1.0, 0.004 / w + 0.3) * smoothstep(0.25, 1.2, dist); vCol = lightAt(p); vUv = vec2(position.x + 0.5, position.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`, /* glsl */`void main(){ float a = vA * (1.0 - abs(vUv.x * 2.0 - 1.0)) * smoothstep(0.0, 0.2, vUv.y) * smoothstep(1.0, 0.5, vUv.y); gl_FragColor = vec4(vCol * 1.6, a); }`, THREE.AdditiveBlending);
   const snowMat = mk(/* glsl */`

@@ -111,11 +111,12 @@ export function createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale }
     key: bank ? 'ground2b' : 'ground2', extra: sh => {
       if (bank) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBank; varying float vBank;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBank = aBank;');
       Object.assign(sh.uniforms, { tTC: { value: TX.gr_turf_c }, tTN: { value: TX.gr_turf_n }, tSC: { value: TX.gr_soil_c }, tSN: { value: TX.gr_soil_n }, tLC: { value: TX.gr_lime_c }, tLN: { value: TX.gr_lime_n }, tCC: { value: TX.gr_chip_c }, tCN: { value: TX.gr_chip_n }, tPC: { value: TX.gr_stone_c } });
-      // nine pictures here + three masks + light volume + shadow map + environment = 15 samplers: many GPUs (Apple's included) stop at 16
+      // nine pictures here + three masks + light volume + shadow map + environment + the view all round (for puddles) = 16 samplers: many GPUs (Apple's included) stop there, so no more
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 ${bank ? 'varying float vBank;' : ''}
 uniform sampler2D uGroundMask, uGroundMask2, uOwnMask, tTC, tTN, tSC, tSN, tLC, tLN, tCC, tCN, tPC; uniform vec4 uMeadow[2]; uniform vec3 uSeasonTint;
 ${FIELD_GLSL}${LAWN_GLSL}${PAVING_GLSL}
+uniform float uRainNow; ${bank ? '' : 'uniform samplerCube uAround;'}
 vec3 nrmOf(vec3 t){ vec2 a = t.xy * 2.0 - 1.0; return vec3(a, sqrt(max(0.05, 1.0 - dot(a, a)))); }`)
         .replace('#include <map_fragment>', `
 vec2 gq = vWPos.xz; ${MASKUV}
@@ -164,9 +165,20 @@ vec3 gN = vec3(nrmOf(nL).xy * 0.55, 1.0) * wL + nrmOf(nS) * vec3(1.3, 1.3, 1.0) 
 float gRough = 0.92 * wL + 0.95 * wS + 0.93 * wG + rP * wP, gWet = g2.b * (wG + wP + wS * 0.5);
 vec3 gAlb = (cL * wL + cS * wS + cG * wG + cP * wP) * mix(1.0, g2.g, 0.9) * mix(1.0, 0.55, gWet * (1.0 - gBrass));
 ${bank ? 'gAlb = mix(gAlb, gAlb * mix(vec3(0.24, 0.235, 0.22), vec3(0.58, 0.53, 0.46), vnoise(gq * 7.0)), wG); gAlb = mix(gAlb, vec3(0.052, 0.050, 0.036) * (0.7 + 0.6 * nC.z), smoothstep(-0.04, -0.42, vBank) * 0.85);' : ''}
-diffuseColor.rgb *= gAlb;`)
+diffuseColor.rgb *= gAlb;
+// rain stands in the hollows of a path and on worn flags, stones showing through it, and is the last thing to dry
+float pud = 0.0; ${bank ? '' : `if (uRainWet > 0.3) { float hol = vnoise(gq * 0.47 + 17.0) * 0.62 + vnoise(gq * 1.6 + 5.0) * 0.38, lev = mix(1.0, 0.685, smoothstep(0.3, 1.0, uRainWet));
+  pud = smoothstep(lev - 0.012, lev + 0.035, hol - (hG - 0.5) * 0.16 * wG) * (wG * smoothstep(0.1, 0.6, gcore) + wP * 0.85) * (1.0 - smoothstep(0.1, 0.4, uSnowCover)); }`}`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(gRough, ' + (bank ? '0.5' : '0.2') + ', gWet * 0.8), 0.05, 1.0);')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = gBrass * 0.75;')
+        .replace('#include <lights_physical_fragment>', `if (pud > 0.001) {   // flat, dark and shining, with a ring where each drop lands
+  vec2 rn = vec2(0.0); float near = (1.0 - smoothstep(5.0, 13.0, length(gto))) * min(1.0, uRainNow * 3.0);
+  if (near > 0.01) for (int i = 0; i < 3; i++) { vec2 q = gq / (0.31 - 0.06 * float(i)) + float(i) * 0.37, c = floor(q); float h = hash(c + float(i) * 17.0), tt = uTime * 1.25 + h * 9.0, cy = mod(floor(tt), 97.0), ph = fract(tt);
+    vec2 d = q - c - 0.5 - (vec2(hash(c + cy * 0.17), hash(c.yx + cy * 0.31 + 3.0)) - 0.5) * 0.44; float r = length(d), w = r - ph * 0.27; rn += step(hash(c * 1.3 + cy * 0.7), 0.25 + uRainNow) * d / max(r, 1e-3) * cos(w * 62.0) * exp(-w * w * 900.0) * (1.0 - ph) * (1.0 - ph) * 0.42; }
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(rn.x * near, 1.0, rn.y * near, 0.0)).xyz), pud)); diffuseColor.rgb *= mix(1.0, 0.40, pud); roughnessFactor = mix(roughnessFactor, 0.05, pud); }
+#include <lights_physical_fragment>`)
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+${bank ? '' : 'if (pud > 0.001) { vec3 rw = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix); rw.y = max(rw.y, 0.01); radiance = mix(radiance, textureLod(uAround, normalize(vWPos - cameraPosition + rw * 16.0), 0.0).rgb * 1.25, pud); }   // what stands round about, as if it were all some sixteen metres off'}`)
         .replace('#include <normal_fragment_maps>', bank ? '{ vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix); normal = normalize((viewMatrix * vec4(normalize(fn * 1.1 + vec3(gN.x, 0.0, gN.y) * 0.9), 0.0)).xyz); }' : '{ vec3 fn = fieldN(gq); normal = normalize((viewMatrix * vec4(normalize(vec3(gN.x, gN.z + 0.12, gN.y) + vec3(fn.x, 0.0, fn.z) * 1.12), 0.0)).xyz); }');
     },
   });

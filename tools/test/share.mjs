@@ -12,7 +12,7 @@ function mk(name) {
   const scene = new THREE.Group(), camera = new THREE.PerspectiveCamera(70, 1.6, 0.07, 1000); scene.add(camera);
   const junk = createJunk({ scene, U: { uTime: { value: 0 } }, COMMON: '', P, heightAt });
   const hints = [];
-  const W = createWalling({ scene, camera, U: {}, patchFrag: () => {}, junk, garden: { block() {}, blockRound() {}, setExtraBlocked() {}, clearWall() {} }, hint: t => hints.push(t) });
+  const W = createWalling({ scene, camera, U: {}, patchFrag: () => {}, junk, starter: false, garden: { block() {}, blockRound() {}, setExtraBlocked() {}, clearWall() {} }, hint: t => hints.push(t) });
   const c = { name, W, junk, camera, hints, px: 0, pz: 0, ready: true };
   W.net.attach({ send: (m, to) => bus.push([name, to || null, JSON.stringify(m)]), id: name, ready: () => c.ready });
   peers[name] = c; return c;
@@ -76,8 +76,8 @@ H.W.pause(); run(30);
 const [hx, hz] = HEAPS[0]; stand(G, hx - 6, hz, hx, hz); G.camera.lookAt(hx, 1.2, hz); G.camera.updateMatrixWorld(true); stand(H, hx - 8, hz + 2, hx, hz);
 await G.W.begin(G.px, G.pz, Math.atan2(-6, 0)); run(10);
 const x1 = G.W._t.pickExt(7.5), a = G.W._t.pluck(x1), x2 = G.W._t.pickExt(7.5), b = G.W._t.pluck(x2);
-put(a, 0, 0.4, -1.5); run(240); const ta = a.body.translation(); put(b, ta.x, ta.y + 0.5, ta.z); run(300);
-const touch = G.W._t.touching(b).find(([o]) => o === a);
+put(a, 0, 0.4, -1.5); run(240); const ta = a.body.translation(); put(b, ta.x, ta.y + 0.5, ta.z);
+let touch = null; for (let i = 0; i < 300 && !touch; i++) { run(1); touch = G.W._t.touching(b).find(([o]) => o === a); }   // (glued as it lands on the other, before it can roll off: which two stones these are depends on the heap)
 const fid = G.W._a.s.id, fm = H.W.net.mirrors.get(fid);
 ok('free build mirrored with heap stones', !!fm && fm.byUid.size === 2 && H.W.heaps[x1.hi].taken.has(x1.idx) && H.W.heaps[x2.hi].taken.has(x2.idx), `site ${fid}`);
 // glue through the real key path

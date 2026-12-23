@@ -13,7 +13,7 @@ import { plantState, flagsFor, lawnTint, sizeAt } from './seasons.js';
 import { FLORA_BY_KEY } from './flora.js';
 import { createArbor, TREE_SPEC, FORM as TREE_FORM } from './arbor.js';
 import { HEAP as JUNK_HEAP } from './junk.js';   // (also adds the newer species to LOOKS, SIZE and the calendar, before anything here reads them)
-import { simulate, SPECIES, SP_INDEX, ND, NC } from './senescence.js';
+import { simulate, SPECIES, SP_INDEX, ND, NC, NE } from './senescence.js';
 import { patchCanopy, createLeafFall, twigRect, HABIT } from './leaves.js';
 import { heightAt, FIELD_TREES, beyondWall, edgeR, BROOK, nearBrook, createBrook, cutAt } from './field.js';
 import { createGround, createKerbs } from './ground.js';
@@ -79,7 +79,7 @@ export function makeLayout() {
 export const PBR_SETS = ['castle_brick_02_red'];
 const BARKS = ['round', 'weep', 'oak', 'cone', 'birch'];   // a bark for each form of tree (tools/build_bark.py)
 const GROUND = ['turf', 'soil', 'lime', 'chip', 'stone'];   // the ground's own (tools/build_ground.py): colour, and facing + height
-const CARDS = ['leaf_atlas', 'card_yew', 'card_box', 'card_lime', 'card_cover', 'card_ivy', 'trees_atlas'];
+const CARDS = ['leaf_atlas', 'card_yew', 'card_box', 'card_cover', 'trees_atlas'];
 const MODELS = ['street_lamp_01', 'painted_wooden_bench', 'concrete_cat_statue'];   // (the scanned iron gate, large_iron_gate, is fetched only if the forged one is missing)
 // Models are glTF saved as .json with the buffer embedded as base64 (tools/gltf_embed.py). The buffer is unpacked here and
 // handed to GLTFLoader as an in-memory GLB, so nothing but same-origin fetches is needed (data: URLs are often blocked).
@@ -108,7 +108,7 @@ export async function loadAssets(renderer, onProgress = () => {}) {
   jobs.push(T('waternormals', false, true).then(t => { tex.waternormals = t; }));
   // the clipped face of yew and box (tools/blender/build_hedge.py): tiles of rendered shoots, every 0.5 m; the older sprig shells without them
   for (const h of ['hedge_yew', 'hedge_yew_n', 'hedge_box', 'hedge_box_n']) jobs.push(T(h, !h.endsWith('_n'), true).then(t => { tex[h] = t; }, () => {}));
-  jobs.push(T('trees_atlas_m', false, false).then(t => { tex.trees_atlas_m = t; }));   // which leaf, turn order, wood (tools/build_leafcards.py)
+  jobs.push(T('trees_atlas_m', false, false).then(t => { tex.trees_atlas_m = t; }));   // which leaf, turn order, wood (tools/blender/build_canopy.py)
   for (const m of MODELS) jobs.push(loadModel(`${base}models/${m}/${m}.json`).then(sc => { models[m] = sc; tick(); }, () => { throw new Error('could not load ' + m); }));
   // stonework modelled in Blender (tools/blender/build_stone.py); the garden falls back to simple turned shapes without it
   jobs.push(loadModel(base + 'models/stone.json').then(sc => { models.stone = sc; tick(); }, () => tick()));
@@ -323,7 +323,7 @@ objectNormal = normalize(vec3(-4.0 * aShape.x * position.x, 1.0, -4.0 * aShape.x
       sh.vertexShader = v;
       if (!o.depth) {
         let f = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FHEAD).replace('#include <opaque_fragment>', FDRAIN + '\n#include <opaque_fragment>');
-        f = f.replace('#include <lights_physical_fragment>', FWEATHER + '\n#include <lights_physical_fragment>\n#ifdef TRANSLUCENT\nmaterial.specularColor *= 0.42;   // a leaf is not lacquered\n#endif');
+        f = f.replace('#include <lights_physical_fragment>', FWEATHER + '\n#include <lights_physical_fragment>\n#ifdef TRANSLUCENT\nmaterial.specularColor *= 0.42; material.specularF90 = 0.28;   // a leaf is not lacquered, seen flat on or edge on\n#endif');
         // the packed kind of facing map (tools/build_ground.py) keeps height where a normal map keeps z: work z out
         if (o.packN) f = f.replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/vec3 mapN = texture2D\( normalMap, vNormalMapUv \)\.xyz \* 2\.0 - 1\.0;/, 'vec3 mapN; mapN.xy = texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0; mapN.z = sqrt(max(0.05, 1.0 - dot(mapN.xy, mapN.xy)));'));
         if (o.grow) f = f.replace('#include <color_fragment>', '#include <color_fragment>\n' + GTINT);
@@ -344,7 +344,7 @@ objectNormal = normalize(vec3(-4.0 * aShape.x * position.x, 1.0, -4.0 * aShape.x
         // alpha-to-coverage: turn the alpha-test edge into a one-pixel coverage ramp, so MSAA smooths every leaf outline
         // far away, where the texture is minified and its alpha averages out, the raw alpha is used so foliage keeps its density
         if (a2c) f = f.replace('#include <alphatest_fragment>', `float a2cMl = log2(max(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * uTexSz + 1e-6);
-${o.puff ? 'diffuseColor.a *= smoothstep(0.06, 0.30, abs(dot(normalize(cross(dFdx(vWPos), dFdy(vWPos))), normalize(cameraPosition - vWPos))));   // a spray seen edge on thins to nothing, instead of smearing\n' : ''}float a2cA = clamp(mix((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, diffuseColor.a * ${(o.dense || 1.9).toFixed(2)}, smoothstep(0.8, 2.6, a2cMl)), 0.0, 1.0); if (a2cA <= uEdge) discard;`)
+${o.puff ? 'diffuseColor.a *= smoothstep(0.06, 0.30, abs(dot(normalize(cross(dFdx(vWPos), dFdy(vWPos))), normalize(cameraPosition - vWPos))));   // a spray seen edge on thins to nothing, instead of smearing\ndiffuseColor.a *= smoothstep(0.35, 1.0, distance(cameraPosition, vWPos));   // and one in your face parts to let you by\n' : ''}float a2cA = clamp(mix((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, diffuseColor.a * ${(o.dense || 1.9).toFixed(2)}, smoothstep(0.8, 2.6, a2cMl)), 0.0, 1.0); if (a2cA <= uEdge) discard;`)
           .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = a2cA;');
         sh.fragmentShader = f;
       }
@@ -674,7 +674,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   vec3 big = texture2D(map, tux * 0.31 + 0.37).rgb * tbw.x + texture2D(map, tuy * 0.31 + 0.11).rgb * tbw.y + texture2D(map, tuz * 0.31 + 0.73).rgb * tbw.z; diffuseColor.rgb *= clamp(0.25 + 0.75 * dot(big, vec3(0.333)) / max(dot(textureLod(map, vec2(0.5), 12.0).rgb, vec3(0.333)), 0.01), 0.35, 1.9);   // the same shoots again at three times the size, so the tile does not show
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.5, 1.34, 0.66), smoothstep(0.52, 0.9, hb) * 0.45 * smoothstep(-0.4, 0.7, twn.y)); }`); } });
   const HK = {
-    yew: { base: clipped('yew', new THREE.Color(1.5, 1.55, 1.4), 0.86), card: P.std(cut({ map: TX.card_yew, normalMap: TX.card_yew_n, color: new THREE.Color(1.1, 1.15, 1.0), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.75, envMapIntensity: 0.4 }), { sway: 0.025, swayH: 2, translucent: true, key: 'yew' }), size: 0.085, dens: lite ? 0 : 190 },
+    yew: { base: clipped('yew', new THREE.Color(1.5, 1.55, 1.4), 0.86), card: P.std(cut({ map: TX.card_yew, normalMap: TX.card_yew_n, color: new THREE.Color(3.1, 1.75, 3.0), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.75, envMapIntensity: 0.4 }), { sway: 0.025, swayH: 2, translucent: true, key: 'yew' }), size: 0.075, dens: lite ? 0 : 130 },
     box: { base: clipped('box', new THREE.Color(0.94, 0.95, 0.90), 0.62), card: P.std(cut({ map: TX.card_box, normalMap: TX.card_box_n, color: new THREE.Color(0.72, 0.76, 0.66), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.58, envMapIntensity: 0.5 }), { sway: 0.02, swayH: 1, translucent: true, key: 'box' }), size: 0.06, dens: lite ? 0 : 330 },
   };
   // vertex colour for a clipped shape that has none of its own: the ground's shade at its foot
@@ -686,26 +686,32 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     prof.push([-w + rt, H], [w - rt, H]);
     for (let k = 1; k < 6; k++) { const a = Math.PI / 2 - k / 6 * Math.PI / 2; prof.push([w - rt + Math.cos(a) * rt, H - rt + Math.sin(a) * rt]); }
     prof.push([w, H - rt], [w, (H - rt) * 0.5], [w * 1.03, 0]);
-    const np = prof.length, pos = [], uv = [], idx = [], n = pts.length; let along = 0;
+    const np = prof.length, pos = [], uv = [], idx = [], rE = closed ? 0 : Math.min(0.15, W * 0.18), rings = [], m0 = pts.length; let along = 0;
     const plen = [0]; for (let k = 1; k < np; k++) plen.push(plen[k - 1] + Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]));
-    for (let i = 0; i < n; i++) {
-      const a = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], b = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    for (let i = 0; i < m0; i++) {   // [x, z, heading, drawn in by]: at each end the clipped faces turn the corner in a few steps
+      const a = pts[closed ? (i - 1 + m0) % m0 : Math.max(0, i - 1)], b = pts[closed ? (i + 1) % m0 : Math.min(m0 - 1, i + 1)];
       let tx = b[0] - a[0], tz = b[1] - a[1]; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-      const nx = -tz, nz = tx;
-      if (i) along += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      const end = closed ? 0 : i === 0 ? -1 : i === m0 - 1 ? 1 : 0; if (!end) { rings.push([pts[i][0], pts[i][1], tx, tz, 0]); continue; }
+      for (let j = 0; j <= 4; j++) { const f = (end < 0 ? 4 - j : j) / 4 * Math.PI / 2, o = rE * (Math.sin(f) - 1) * end; rings.push([pts[i][0] + tx * o, pts[i][1] + tz * o, tx, tz, rE * (1 - Math.cos(f))]); }
+    }
+    const n = rings.length;
+    for (let i = 0; i < n; i++) {
+      const [px, pz, tx, tz, inset] = rings[i], nx = -tz, nz = tx;
+      if (i) along += Math.hypot(px - rings[i - 1][0], pz - rings[i - 1][1]);
       for (let k = 0; k < np; k++) {
-        const [qx, qy] = prof[k], taper = 1 - 0.07 * qy / H;
-        const cx = qx * taper, d = qy > 0.02 ? (vn2(along * 2.2, qy * 2.2 + k * 0.1, 3) - 0.5) * 0.06 + (vn2(along * 7, qy * 7, 4) - 0.5) * 0.03 : 0;
+        const [qx, q0] = prof[k], taper = 1 - 0.07 * q0 / H, qy = q0 - inset * clamp((q0 - H + rt) / rt, 0, 1);
+        const cx = Math.sign(qx) * Math.max(0, Math.abs(qx) - inset) * taper, d = qy > 0.02 ? (vn2(along * 2.2, qy * 2.2 + k * 0.1, 3) - 0.5) * 0.06 + (vn2(along * 7, qy * 7, 4) - 0.5) * 0.03 : 0;
         const ox = qx === 0 ? 0 : Math.sign(qx), oy = qy > H - rt ? 1 : 0, ol = Math.hypot(ox, oy) || 1;
-        pos.push(pts[i][0] + nx * (cx + d * ox / ol), qy + d * oy / ol, pts[i][1] + nz * (cx + d * ox / ol)); uv.push(along, plen[k]);
+        pos.push(px + nx * (cx + d * ox / ol), qy + d * oy / ol, pz + nz * (cx + d * ox / ol)); uv.push(along, plen[k]);
       }
     }
     const segs = closed ? n : n - 1;
     for (let i = 0; i < segs; i++) { const i1 = (i + 1) % n; for (let k = 0; k < np - 1; k++) { const a = i * np + k, b = i * np + k + 1, c = i1 * np + k, d = i1 * np + k + 1; idx.push(a, b, c, b, d, c); } }   // wound to face outward
     if (!closed) for (const [i, s] of [[0, 1], [n - 1, -1]]) {
-      const c0 = pos.length / 3; pos.push(pts[i][0], H * 0.45, pts[i][1]); uv.push(0, 0);
-      for (let k = 0; k < np - 1; k++) s > 0 ? idx.push(c0, i * np + k + 1, i * np + k) : idx.push(c0, i * np + k, i * np + k + 1);
-      s > 0 ? idx.push(c0, i * np, i * np + np - 1) : idx.push(c0, i * np + np - 1, i * np);   // and along the ground
+      const e0 = pos.length / 3, c0 = e0 + np; for (let k = 0; k < np; k++) { const o = (i * np + k) * 3; pos.push(pos[o], pos[o + 1], pos[o + 2]); uv.push(prof[k][0], prof[k][1]); }   // the end is a face of its own: sharing the sides' points, it took their lie of the leaves, and smeared them
+      pos.push(rings[i][0], H * 0.45, rings[i][1]); uv.push(0, H * 0.45);
+      for (let k = 0; k < np - 1; k++) s > 0 ? idx.push(c0, e0 + k + 1, e0 + k) : idx.push(c0, e0 + k, e0 + k + 1);
+      s > 0 ? idx.push(c0, e0, e0 + np - 1) : idx.push(c0, e0 + np - 1, e0);   // and along the ground
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     return footShade(g);
@@ -943,10 +949,10 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
           float d = distance(cameraPosition, p), w0 = 0.0035 + 0.0075 * aSeed.z * aSeed.z, w = max(w0, 0.8 * d / uPx); vec3 V = (cameraPosition - p) / max(d, 1e-3), side = normalize(cross(vel, V) + 1e-5);
           float L = drainAt(p); vQ = aEnd;
           vC = gshift(vec3(0.78, 0.87, 0.92) * (uAmb * 1.9 + uSun * 0.55 + uKeyCol * (0.10 + 0.9 * pow(max(dot(-V, uKeyDir), 0.0), 6.0)) + groundLight(p.xz) * uExhibit * uLightGain * 0.9) * mix(1.0, L, 0.93), p);
-          vA = 0.40 * fogF(d) * min(1.0, w0 / w) * smoothstep(0.0, 0.03, t) * step(${WATER_Y.toFixed(2)}, h.y);
+          vA = 0.19 * fogF(d) * min(1.0, w0 / w + 0.05) * smoothstep(0.0, 0.03, t) * step(${WATER_Y.toFixed(2)}, h.y);
           p += side * aEnd.x * w * 1.4 + vel * (aEnd.y * 2.0 - 1.0) * w; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
-      fragmentShader: `varying vec3 vC; varying float vA; varying vec2 vQ; void main(){ float x = vQ.x, e = 1.0 - x * x; if (vA < 0.004) discard; gl_FragColor = vec4(vC * (0.75 + 1.3 * e * e), vA * e * smoothstep(0.0, 0.22, vQ.y) * smoothstep(1.0, 0.86, vQ.y)); }`,
+      fragmentShader: `varying vec3 vC; varying float vA; varying vec2 vQ; void main(){ float x = vQ.x, e = 1.0 - x * x; if (vA < 0.004) discard; gl_FragColor = vec4(vC * (0.62 + 0.95 * e * e), vA * e * smoothstep(0.0, 0.22, vQ.y) * smoothstep(1.0, 0.86, vQ.y)); }`,
     });
     const pts = new THREE.Mesh(g, mat); pts.frustumCulled = false; pts.renderOrder = 6; scene.add(pts);
   }
@@ -961,18 +967,9 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     addPlant('geranium', x, z, { y: 1.26, scale: 0.7 }); addPlant('nepeta', x + 0.05, z - 0.05, { y: 1.24, scale: 0.45, salt: 5 });
     block(x, z, 0.62); aoBlob(x, z, 1.1, 0.5);
   }
-  // the brick wall, its stone coping and gate piers
+  // the gate's two brick piers, under stone caps
   {
-    const T = 0.5, H = B.h, copingW = [];
-    const wall = (x0, z0, x1, z1) => {   // centre line of a straight run
-      const L = Math.hypot(x1 - x0, z1 - z0), alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-      addMesh(worldUV(new THREE.BoxGeometry(alongX ? L : T, H, alongX ? T : L).translate(cx, H / 2, cz), 1 / 1.35), brickMat);
-      if (propParts.coping_wall) course(copingW, x0, z0, x1, z1, H, 0.9); else {
-        addMesh(new THREE.BoxGeometry(alongX ? L + 0.1 : T + 0.16, 0.1, alongX ? T + 0.16 : L + 0.1).translate(cx, H + 0.05, cz), stoneMat);
-        addMesh(new THREE.BoxGeometry(alongX ? L : T - 0.06, 0.08, alongX ? T - 0.06 : L).translate(cx, H + 0.13, cz), stoneMat); }
-      for (let d = 0; d <= L; d += 0.25) block(x0 + (x1 - x0) * d / L, z0 + (z1 - z0) * d / L, T / 2 + 0.3);
-      aoLine([[x0, z0], [x1, z1]], 1.5, 0.5);
-    };
+    const T = 0.5, H = B.h;
     const pier = (x, z, s = 0.82, h = H + 0.5) => {
       addMesh(worldUV(new THREE.BoxGeometry(s, h, s).translate(x, h / 2, z), 1 / 1.35), brickMat); addMesh(new THREE.BoxGeometry(s + 0.2, 0.12, s + 0.2).translate(x, h + 0.06, z), stoneMat);
       addMesh(new THREE.BoxGeometry(s + 0.06, 0.1, s + 0.06).translate(x, h + 0.17, z), stoneMat);
@@ -980,26 +977,8 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
       block(x, z, s * 0.7); aoBlob(x, z, 1.2, 0.5);
     };
     const o = T / 2, gw = layout.gate.hw + 0.41;
-    // The brick wall is gone: the garden now stands open in its field, and the wall round it is yours to build in dry stone (walling.js).
-    // Only the gate and its two piers remain, to show where the wall will meet them.
-    if (layout.brickWall) { wall(B.x0 - o, B.z0 - o, B.x1 + o, B.z0 - o); wall(B.x0 - o, B.z0 - o, B.x0 - o, B.z1 + o); wall(B.x1 + o, B.z0 - o, B.x1 + o, B.z1 + o);
-      wall(B.x0 - o, B.z1 + o, -gw, B.z1 + o); wall(gw, B.z1 + o, B.x1 + o, B.z1 + o);
-      for (const [x, z] of [[B.x0 - o, B.z0 - o], [B.x1 + o, B.z0 - o], [B.x0 - o, B.z1 + o], [B.x1 + o, B.z1 + o]]) pier(x, z, 0.7, H + 0.25); }
+    // There is no wall between them: the garden stands open in its field, and the wall round it is yours to build in dry stone (walling.js).
     pier(-gw, B.z1 + o, 0.82, 2.1); pier(gw, B.z1 + o, 0.82, 2.1);
-    if (copingW.length) instanced(propParts.coping_wall, stoneMat, copingW, tones(copingW.length));
-  }
-  // ivy, in patches, on the inside faces of the wall (only if the brick wall stands)
-  if (layout.brickWall) {
-    const ivyMat = P.std(cut({ map: TX.card_ivy, normalMap: TX.card_ivy_n, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.4 }), { sway: 0.03, swayH: 2, translucent: true, key: 'ivy' }), ivyDepth = P.depth(TX.card_ivy, {});
-    const faces = [[B.x0, B.z0, B.x1, B.z0, 0, 1], [B.x0, B.z0, B.x0, B.z1, 1, 0], [B.x1, B.z0, B.x1, B.z1, -1, 0], [B.x0, B.z1, -2.2, B.z1, 0, -1], [2.2, B.z1, B.x1, B.z1, 0, -1]];
-    for (const [x0, z0, x1, z1, nx, nz] of faces) {
-      const L = Math.hypot(x1 - x0, z1 - z0), g = new THREE.PlaneGeometry(L, B.h + 0.1, Math.ceil(L), 3), p = g.attributes.position, tx = (x1 - x0) / L, tz = (z1 - z0) / L;
-      for (let i = 0; i < p.count; i++) { const u = p.getX(i) + L / 2, y = p.getY(i) + (B.h + 0.1) / 2; p.setXYZ(i, x0 + tx * u + nx * 0.02, y, z0 + tz * u + nz * 0.02); }
-      const idx = g.index.array, a = new V3().fromBufferAttribute(p, idx[0]), b = new V3().fromBufferAttribute(p, idx[1]), c = new V3().fromBufferAttribute(p, idx[2]);
-      if (new V3().crossVectors(b.sub(a), c.sub(a)).dot(new V3(nx, 0, nz)) < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
-      scatter(g, ivyMat, { size: 0.62, dens: lite ? 9 : 20, outFrac: 0.12, flat: 0.6, lift: [0.01, 0.07], bright: [0.7, 1.15],
-        keep: (q, n) => { const u = (q.x * tx + q.z * tz), cover = vn2(u * 0.16 + nx * 7, q.y * 0.2 + nz * 3, 31) + 0.25 * vn2(u * 0.7, q.y * 0.9, 32) - q.y * 0.07; return cover > 0.62 && Math.abs(n.y) < 0.5; } });
-    }
   }
   // scanned props: lamp posts, the iron gate, a bench, and a stone cat on the pool rim
   const lampHeads = [], lampObjs = [];   // (lampObjs: each post's model, for a lamp shot out)
@@ -1353,7 +1332,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
     leafFall.update(T => ((DOY0 + PT.tau[T.pid]) % 365 + 365) % 365);
   }
   // the year's leaf model: a table of every leaf class's pigments by day, and each species' fall
-  const leafTab = new THREE.DataTexture(new Uint8Array((ND + 1) * SPECIES.length * NC * 4), ND + 1, SPECIES.length * NC, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const leafTab = new THREE.DataTexture(new Uint8Array((ND + 1) * SPECIES.length * (NC + NE) * 4), ND + 1, SPECIES.length * (NC + NE), THREE.RGBAFormat, THREE.UnsignedByteType);
   leafTab.magFilter = leafTab.minFilter = THREE.NearestFilter; leafTab.generateMipmaps = false; leafTab.needsUpdate = true; U.uLeafTab = { value: leafTab };
   const brook = createBrook({ U, COMMON, P, gravel: { diff: TX.gr_lime_c, nor: TX.gr_chip_n, bank: bankMat }, wn: TX.waternormals, lite, bridge: assets.models.bridge }); scene.add(brook.group);
   if (assets.models.bridge) for (const d of BROOK.decks) if (d.kind === 'bridge') {   // the footbridges' side rails are solid: you leave a bridge by its ends

@@ -34,6 +34,14 @@ float leafState(vec4 L, float lid, float order, out vec4 pg){
   if (d < 95.0) on *= step(smoothstep(45.0, 92.0, d), fract(lid * 91.7 + L.y * 3.1));          // what an oak holds all winter it lets go before the buds break
   return on;
 }`;
+const CROWN_GLSL = /* glsl */`
+// a crown from afar: the mean colour of leaves as sunlit as these, in patches that run on from spray to spray, so that no spray stands out like one great leaf
+vec3 crownCol(vec4 L, vec3 p, vec3 near){
+  float d = L.z, k = d >= ${D0}.0 ? d - ${D0}.0 : d < 95.0 ? d + ${365 - D0}.0 : -1.0; if (k < 0.0) return near;          // in spring and early summer a crown is of one green
+  float n = vnoise(p.xz * 0.85 + p.y * 0.7) * 0.5 + vnoise(p.zy * 2.1 + p.x * 0.9) * 0.3 + vnoise(p.xy * 5.3 - p.z * 3.1) * 0.2, e = clamp(L.x * 0.7 + 0.14 + (n - 0.5) * 0.85, 0.0, 1.0) * ${NE - 1}.0;
+  int x = int(min(k, ${ND - 1}.0)), r0 = ${SPECIES.length * NC} + int(L.w + 0.5) * ${NE}, e0 = int(e); vec3 a = texelFetch(uLeafTab, ivec2(x, r0 + e0), 0).rgb, b = texelFetch(uLeafTab, ivec2(x, r0 + min(e0 + 1, ${NE - 1})), 0).rgb;
+  return mix(near, mix(a * a, b * b, e - float(e0)), smoothstep(0.0, 12.0, k));
+}`;
 const V_DECL = /* glsl */`attribute vec2 aLeaf; flat varying vec4 vLeaf;\n`;
 const V_SET = /* glsl */`
 { int lp = int(aPlant + 0.5); vec4 lps = texelFetch(uPlantS, ivec2(lp % uPlantW, lp / uPlantW), 0); vLeaf = vec4(aLeaf, lps.y, lps.w); }`;
@@ -47,7 +55,7 @@ const F_PICK = /* glsl */`
 export function patchCanopy(sh, U, depth) {
   sh.uniforms.uLeafTab = U.uLeafTab; sh.uniforms.uLeafAux = U.uLeafAux;
   sh.vertexShader = sh.vertexShader.replace('void main() {', V_DECL + 'void main() {').replace('vWPos = wp.xyz;', 'vWPos = wp.xyz;' + V_SET);
-  const head = 'flat varying vec4 vLeaf;\n' + LEAF_GLSL + '\nvoid main() {';
+  const head = 'flat varying vec4 vLeaf;\n' + LEAF_GLSL + (depth ? '' : CROWN_GLSL) + '\nvoid main() {';
   if (depth) sh.fragmentShader = sh.fragmentShader.replace('void main() {', head).replace('#include <map_fragment>', '#include <map_fragment>\n{' + F_PICK + '\n}');
   else sh.fragmentShader = sh.fragmentShader.replace('void main() {', head).replace('#include <color_fragment>', `#include <color_fragment>
 {${F_PICK}
@@ -55,7 +63,8 @@ export function patchCanopy(sh, U, depth) {
   vec3 lsh = diffuseColor.rgb / max(sampledDiffuseColor.rgb, vec3(1e-4));   // the spray's own shading: how much sky it sees
   { float ld = smoothstep(14.0, 44.0, distance(cameraPosition, vWPos)); lsh = mix(lsh, pow(lsh, vec3(0.55)) * 0.9, ld);   // from afar the crown's own light and dark, not each spray's
     float lc = vnoise(vWPos.xz * 0.95 + vWPos.y * 0.63) * 0.6 + vnoise(vWPos.zy * 1.7 + vWPos.x * 0.5) * 0.4; lsh *= 0.62 + 0.76 * lc; }     // boughs and the hollows between them, running on from spray to spray
-  diffuseColor.rgb = mix(leafReflect(lpg) * ldet * lsh, diffuseColor.rgb, smoothstep(0.35, 0.65, lm.b));
+  vec3 lcol = leafReflect(lpg); float lfar = smoothstep(1.2, 2.8, lml); if (lfar > 0.0) lcol = mix(lcol, crownCol(vLeaf, vWPos, lcol), lfar);
+  diffuseColor.rgb = mix(lcol * ldet * lsh, diffuseColor.rgb, smoothstep(0.35, 0.65, lm.b));
 }`);
 }
 

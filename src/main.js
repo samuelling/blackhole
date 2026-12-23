@@ -120,7 +120,8 @@ const U = {
   uExhibit: { value: 2.6 }, uSunCol: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() },
   uCloud: { value: 0.35 }, uLimit: { value: 5.5 }, uMoonDir: { value: new THREE.Vector3(0, 0.5, -0.8) }, uGalN: { value: new THREE.Vector3(0, 1, 0) }, uGalC: { value: new THREE.Vector3(0, 0, 1) }, uFlashPos: { value: new THREE.Vector3(0, -100, 0) }, uFlashCol: { value: new THREE.Vector3() },
   uGT: { value: 2.6 }, uPlayerF: { value: 1 }, uSeasonTint: { value: new THREE.Vector3(1, 1, 1) },
-  uSnowCover: { value: 0 }, uRainWet: { value: 0 }, uOver: { value: 0 },
+  uSnowCover: { value: 0 }, uRainWet: { value: 0 }, uRainNow: { value: 0 }, uOver: { value: 0 },
+  uAround: { value: null },   // the garden all round you, small: what a puddle shows
   uOut: { value: 0 },   // 0 inside the bubble, 1 in the space view
   uNebG: { value: 1 },   // how brightly the nebula shows (by day the air outshines most of it)
   uHead: { value: new THREE.Vector3(-0.187, 0.438, -0.879).normalize() },   // where the bubble is travelling: the nebula lies that way   // weather: snow lying, wet from rain, overcast
@@ -627,7 +628,8 @@ const planter = createPlanter({ scene, camera, garden, heightAt, hint: (m, ms) =
 const sunLight = new THREE.DirectionalLight(0xffffff, 3);
 sunLight.castShadow = true; sunLight.shadow.mapSize.set(G.shadow, G.shadow);
 Object.assign(sunLight.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 320 });
-sunLight.shadow.bias = -0.0002; sunLight.shadow.normalBias = 0.024; sunLight.shadow.radius = 0.012;
+sunLight.shadow.bias = -0.00005; sunLight.shadow.normalBias = 0.014;   // (3 cm between them: any more and a shadow starts clear of what casts it. The filter allows for slope: finish.js)
+sunLight.shadow.radius = 0.012;
 scene.add(sunLight, sunLight.target);
 const glass = createGlobes({ globes, U, COMMON, sun: sunLight, centre: new THREE.Vector3(layout.globeLawn.x, 1.5, layout.globeLawn.z), lite: LITE }); scene.add(glass.mesh, glass.spots);
 const hemi = new THREE.HemisphereLight(0x5a6a90, 0x1a1612, 0.15), HEMI_N = new THREE.Color(0.115, 0.155, 0.315), HEMI_NG = new THREE.Color(0.055, 0.045, 0.042), HEMI_D = new THREE.Color(0.50, 0.62, 0.88), HEMI_DG = new THREE.Color(0.20, 0.23, 0.13); scene.add(hemi);
@@ -774,13 +776,15 @@ function renderAO() {
 }
 // How near things are, all but the edges: one over the distance, small and well blurred. A hole bends the light of what is far behind it more
 // than of what is close behind, and a leaf against the sky is both: read sharp, that tears the picture along every outline; read soft, it does not.
+// What stands in front of the hole has no say in it, or the view would smear beside every near thing: so it is kept twice, once without what is
+// nearer than about eight metres, for near holes, and once without what is nearer than twenty, for far ones, each with how much was left to go by.
 const farMat = new THREE.ShaderMaterial({
   uniforms: { t: { value: null }, uStep: { value: new THREE.Vector2() }, uBlur: { value: 0 }, uProj: aoMat.uniforms.uProj, uNear: aoMat.uniforms.uNear, uFar: aoMat.uniforms.uFar }, depthTest: false, depthWrite: false, vertexShader: FS_VS,
   fragmentShader: /* glsl */`uniform sampler2D t; uniform vec2 uStep, uProj; uniform float uBlur, uNear, uFar; varying vec2 vUv;
-    void main(){ float s = 0.0;
-      if (uBlur < 0.5) { for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { vec2 q = vUv + (vec2(float(i), float(j)) - 1.5) * uStep; float z = (uNear*uFar)/(uFar - (uFar - uNear)*texture2D(t, q).x); s += min(1.0 / (z * length(vec3((q * 2.0 - 1.0) * uProj, 1.0))), 0.14); } s /= 16.0; }
-      else { float w = 0.0; for (int i = -5; i <= 5; i++) { float k = exp(-float(i * i) / 11.0); s += texture2D(t, vUv + float(i) * uStep).r * k; w += k; } s /= w; }
-      gl_FragColor = vec4(s, 0.0, 0.0, 1.0); }`,
+    void main(){ vec4 s = vec4(0.0);
+      if (uBlur < 0.5) { for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { vec2 q = vUv + (vec2(float(i), float(j)) - 1.5) * uStep; float z = (uNear*uFar)/(uFar - (uFar - uNear)*texture2D(t, q).x); float d = z * length(vec3((q * 2.0 - 1.0) * uProj, 1.0)), a = smoothstep(7.0, 9.5, d), b = smoothstep(17.0, 23.0, d); s += vec4(a / d, a, b / d, b); } s /= 16.0; }
+      else { float w = 0.0; for (int i = -5; i <= 5; i++) { float k = exp(-float(i * i) / 11.0); s += texture2D(t, vUv + float(i) * uStep) * k; w += k; } s /= w; }
+      gl_FragColor = s; }`,
 });
 const farQuad = new FullScreenQuad(farMat);
 function renderFar() {
@@ -803,9 +807,9 @@ function deflectionLUT(N = 512) {
 }
 // what lies beyond the frame: a small cube map round the walker, one face refreshed every other frame while a void is awake
 const cubeRT = new THREE.WebGLCubeRenderTarget(LITE ? 256 : 384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-const cubeCam = new THREE.CubeCamera(0.3, 600, cubeRT); let cubeFace = 0, cubeHave = 0, cubeTick = 0;
+const cubeCam = new THREE.CubeCamera(0.3, 600, cubeRT); let cubeFace = 0, cubeHave = 0, cubeTick = 0, cubeHurry = 0;
 function probe(cam, target, face) {   // one face (or, with none named, all six) of the view from somewhere, small: no grass, and not you
-  const px0 = U.uPx.value, ed0 = U.uEdge.value, up = body && body.root.visible; U.uPx.value = 192; U.uEdge.value = 0.5; garden.grass.visible = false; if (up) body.root.visible = false; if (garden.plantModels) garden.plantModels.show(false);
+  const px0 = U.uPx.value, ed0 = U.uEdge.value, up = body && body.root.visible; U.uPx.value = 192; U.uEdge.value = 0.5; U.uAround.value = null; garden.grass.visible = false; if (up) body.root.visible = false; if (garden.plantModels) garden.plantModels.show(false);
   if (cam.coordinateSystem !== renderer.coordinateSystem) { cam.coordinateSystem = renderer.coordinateSystem; cam.updateCoordinateSystem(); }   // aims the six cameras
   cam.updateMatrixWorld(true);
   if (face == null) cam.update(renderer, scene); else { renderer.setRenderTarget(target, face); renderer.render(scene, cam.children[face]); renderer.setRenderTarget(null); }
@@ -814,7 +818,8 @@ function probe(cam, target, face) {   // one face (or, with none named, all six)
 /** k: how strongly the nearest lens bends what you see from here. The stronger, the oftener the view all round is renewed, a face at a time. */
 function renderEnv(k) {
   if (!G.env || U.uOut.value > 0.5) return;
-  if (cubeHave >= 6 && ++cubeTick % (k > 0.15 ? 2 : k > 0.05 ? 5 : 12)) return;
+  if (cubeHave >= 6 && cubeCam.position.distanceToSquared(camera.position) > 64) cubeHurry = 6;   // a jump (a cut in the film, coming down from space): all of it again, at once
+  if (cubeHave >= 6 && cubeHurry <= 0 && ++cubeTick % (k > 0.15 ? 2 : k > 0.05 ? 5 : 12)) return; if (cubeHurry > 0) cubeHurry--;
   cubeCam.position.copy(camera.position); probe(cubeCam, cubeRT, cubeFace); cubeFace = (cubeFace + 1) % 6; if (cubeHave < 6) cubeHave++;
 }
 const lensMat = new THREE.ShaderMaterial({
@@ -867,6 +872,8 @@ const lensMat = new THREE.ShaderMaterial({
   float wormBend(float x){ x = min(x, 0.9995); return min(0.785*x*x/sqrt(1.0 - x*x)*(1.0 + 0.6*x*x*x*x), 14.0); }
   float linZ(vec2 uv){ return (uNear*uFar)/(uFar - (uFar - uNear)*texture2D(tDepth, uv).x); }
   float deflect(float x){ return texture2D(tDefl, vec2(clamp(-log(1.0 - x + 1e-5)/11.5, 0.0, 1.0), 0.5)).r; }   // x = b_c / b
+  // how much of its full bend light gets on its way round a hole at D, if it comes from what lies at uv
+  float share(vec2 uv, float D){ vec4 q = texture2D(tNear, uv); float a = mix(0.75, 1.0 - D*q.r/max(q.g, 1e-4), smoothstep(0.02, 0.10, q.g)), b = mix(0.75, 1.0 - D*q.b/max(q.a, 1e-4), smoothstep(0.02, 0.10, q.a)); return clamp(mix(a, b, smoothstep(11.0, 20.0, D)), 0.0, 1.0); }
   vec2 toUv(vec3 d){ return (d.xy/(-d.z)/uProj)*0.5 + 0.5; }
   // the picture read where a bent ray lands. Crowded together it is read from its smaller copies, along the way it is squeezed; drawn out, through a
   // curve (Catmull and Rom's) rather than straight lines, so a stretched edge is a smooth arc and not a staircase
@@ -874,7 +881,8 @@ const lensMat = new THREE.ShaderMaterial({
     vec2 t0 = (c - 1.0)/uRes, t3 = (c + 2.0)/uRes, t12 = (c + w2/w12)/uRes;
     vec4 a = vec4(textureLod(tScene, vec2(t12.x, t0.y), 0.0).rgb, 1.0)*(w12.x*w0.y) + vec4(textureLod(tScene, vec2(t0.x, t12.y), 0.0).rgb, 1.0)*(w0.x*w12.y) + vec4(textureLod(tScene, t12, 0.0).rgb, 1.0)*(w12.x*w12.y)
       + vec4(textureLod(tScene, vec2(t3.x, t12.y), 0.0).rgb, 1.0)*(w3.x*w12.y) + vec4(textureLod(tScene, vec2(t12.x, t3.y), 0.0).rgb, 1.0)*(w12.x*w3.y);
-    return max(a.rgb/a.a, vec3(0.0)); }
+    vec3 q0 = textureLod(tScene, c/uRes, 0.0).rgb, q1 = textureLod(tScene, (c + vec2(1.0, 0.0))/uRes, 0.0).rgb, q2 = textureLod(tScene, (c + vec2(0.0, 1.0))/uRes, 0.0).rgb, q3 = textureLod(tScene, (c + 1.0)/uRes, 0.0).rgb;
+    return clamp(a.rgb/a.a, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3))); }                                          // (kept within its neighbours: beside bright sky the curve would dip below black)
   vec3 envAt(vec3 d){ return textureLod(tEnv, d, 1.0).rgb; }                  // (never the smallest copies: where the view is squeezed hardest those are one flat colour)
   vec3 seen(vec2 uv, vec2 dx, vec2 dy){ float lx = length(dx*uRes), ly = length(dy*uRes), m = max(lx, ly);
     if (m < 1.0) return cubic(uv);
@@ -928,7 +936,7 @@ const lensMat = new THREE.ShaderMaterial({
       float al = mix(0.77*x, deflect(x), smoothstep(-0.1, 0.35, ct))*0.5*(1.0 + ct)*smoothstep(0.006, 0.02, x)*behind*uBend;   // (1 + cos)/2: the light has come only part of the way past it when it reaches you, and the bend fades to nothing behind
       vec3 e = normalize(h - v*ct);                                      // toward the hole, at right angles to the line of sight
       vec3 d1 = v*cos(al) + e*sin(al); float f = 1.0;                    // a source not far behind the hole is displaced less (thin-lens factor D_ls / D_s)
-      if (d1.z < -0.05) { vec2 u1 = toUv(d1), o1 = max(abs(u1 - 0.5) - 0.5, 0.0); f = mix(clamp(1.0 - D*texture2D(tNear, clamp(u1, 0.0, 1.0)).r, 0.0, 1.0), 1.0, smoothstep(0.0, 0.25, max(o1.x, o1.y))); }
+      if (d1.z < -0.05) { vec2 u1 = toUv(d1), o1 = max(abs(u1 - 0.5) - 0.5, 0.0); f = mix(share(clamp(u1, 0.0, 1.0), D), 1.0, smoothstep(0.0, 0.25, max(o1.x, o1.y))); }
       al *= mix(f, 1.0, smoothstep(0.5, 1.4, al));
       al *= mix(smoothstep(0.0, 0.12, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y))), 1.0, max(uEnvOn, smoothstep(0.15, 0.5, al)));   // with no picture of what lies outside the frame, a slight bend is let go toward its edge
       v = normalize(v*cos(al) + e*sin(al)); bent = max(bent, al);
@@ -1097,7 +1105,7 @@ const player = new THREE.Vector3(layout.start.x, 1.65, layout.start.z);
 let yaw = 0, pitch = 0.02, started = false, mouseDown = false, bobPhase = 0;
 if (/[?&]at=wormhole\b/.test(location.search)) { player.set(junk.heap.x - 8, 1.65, junk.heap.z + 5); yaw = -1.1; pitch = 0.32; }   // from the Shred Hole: start by the junk heap, looking at the wormhole
 // The page opens out in space, watching the bubble go by: that is the title screen. Entering holds the view a moment, then flies in to your eyes.
-let spaceOn = true, spaceT = 1, titleK = 1, flyIn = 2.6, introTimer = 0; const orbit = { yaw: 1.05, pitch: 0.14, dist: 340, idle: 9 }, spaceAnchor = { position: new THREE.Vector3() };
+let spaceOn = true, spaceT = 1, titleK = 1, flyIn = 2.6, introTimer = 0; const orbit = { yaw: 0.66, pitch: 0.11, dist: 340, idle: 9 }, spaceAnchor = { position: new THREE.Vector3() };
 const keys = new Set();
 const WALK = 1.6, RUN = 5.6;   // m/s: the ordinary pace is a walk, Shift is a run; a stick (or a thumb on a phone) goes anywhere between
 const paceFor = m => m <= 0.55 ? WALK * m / 0.55 : WALK + (RUN - WALK) * Math.pow((m - 0.55) / 0.45, 1.3);   // how hard the stick is pushed (0..1) to a speed: half way is the walk
@@ -1420,7 +1428,7 @@ function evapStep(t) {
     const sp = evapSprites[i]; if (!v || !v.evap) { sp.visible = false; return; }
     const E = v.evap, e = E.hold != null ? E.hold : (t - E.t0) / E.T;
     if (e >= 1) {   // gone: a flash where it was; the garden's own voids condense again later
-      flash.t0 = t; flash.pos.copy(v.pos); flash.col.setRGB(v.col.x, v.col.y, v.col.z); flash.k = v.k;   // (v.col is a vector: copying it into a Color left it empty, and the burst lit everything with not-a-number) sp.visible = false; voidSlots[i] = null;
+      flash.t0 = t; flash.pos.copy(v.pos); flash.col.setRGB(v.col.x, v.col.y, v.col.z); flash.k = v.k; sp.visible = false; voidSlots[i] = null;   // (v.col is a vector: copying it into a Color left it empty, and the burst lit everything with not-a-number)
       if (!v.spawned && S.reform) reformQ.push({ slot: i, at: t + dormancy(v, E.self), origin: v.origin.clone(), k0: v.k0, giant: !!v.giant }); return; }
     const m = Math.cbrt(1 - e);                                  // mass left
     v.R = E.R0 * m; v.wake = E.wake0 * m; v.drain = E.drain0 * m * m; v.scar = 0; v.reach = Math.max(0.5, v.reach * (0.995));
@@ -1580,7 +1588,7 @@ function stepWeather(dt, t) {
   snowAcc = Math.min(1, Math.max(0, snowAcc + (WX.snow > 0.03 ? dt * (0.3 + WX.snow) / 70 : -dt / (WX.rain > 0.03 ? 45 : 160))));
   if (S.weather !== 'live' || !LIVE) snowAcc = Math.max(snowAcc, Math.min(S.snowGround, snowAcc + dt / 4));
   wetAcc = Math.min(1, Math.max(0, wetAcc + (WX.rain > 0.03 ? dt * (0.4 + WX.rain) / 18 : -dt / 120)));
-  U.uSnowCover.value = Math.max(WX.ground, snowAcc); U.uRainWet.value = Math.max(wetAcc, 0.5 * U.uSnowCover.value * (WX.snow > 0.03 ? 0 : 0.3));
+  U.uSnowCover.value = Math.max(WX.ground, snowAcc); U.uRainWet.value = Math.max(wetAcc, 0.5 * U.uSnowCover.value * (WX.snow > 0.03 ? 0 : 0.3)); U.uRainNow.value = WX.rain;
   const ms = WX.wind * 11; precip.update(dt, WX.rain, WX.snow, WX.dirX * ms * 0.75, WX.dirZ * ms * 0.75);
 }
 function pullWeather(force) {
@@ -2167,7 +2175,7 @@ function frame(once) {
   { let k = 1.6 * junk.throat / Math.max(junk.hole.distanceTo(camera.position), 1);
     for (const v of voidSlots) if (v) k = Math.max(k, v.R / Math.max(v.pos.distanceTo(camera.position), 0.4) * (v.wake > 0.08 ? 2 : 1));
     glass.update(camera.position, probe, U.uOut.value); renderEnv(k);
-    lensMat.uniforms.tEnv.value = G.env || !glass.rt ? cubeRT.texture : glass.rt.texture; lensMat.uniforms.uEnvOn.value = (G.env ? cubeHave >= 6 : glass.ready) ? 1 : 0; }   // (a plainer machine borrows the view the glass globes keep)
+    lensMat.uniforms.tEnv.value = G.env || !glass.rt ? cubeRT.texture : glass.rt.texture; lensMat.uniforms.uEnvOn.value = (G.env ? cubeHave >= 6 : glass.ready) ? 1 : 0; U.uAround.value = lensMat.uniforms.uEnvOn.value ? lensMat.uniforms.tEnv.value : null; }   // (a plainer machine borrows the view the glass globes keep)
   renderer.shadowMap.needsUpdate = true; precip.group.visible = U.uOut.value < 0.05;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   renderAO(); renderFar();
@@ -2222,14 +2230,14 @@ function stepSpaceView(dt, eyeY) {
   orbit.idle += dt; if (spaceOn && orbit.idle > 4) orbit.yaw += dt * 0.022 * Math.min(1, (orbit.idle - 4) / 3);
   // the title: the bubble stands to one side of the lettering (below it on a tall screen), far enough off to fit; once you enter it comes to the middle
   const th = Math.tan(THREE.MathUtils.degToRad(48) / 2), wide = camera.aspect >= 1;
-  if (!started) { const lim = wide ? Math.min(0.8 * th, 0.47 * th * camera.aspect) : Math.min(0.85 * th * camera.aspect, 0.45 * th); orbit.dist = Math.min(800, 113 / Math.sin(Math.atan(lim))); }
+  if (!started) { const lim = wide ? Math.min(0.78 * th, 0.42 * th * camera.aspect) : Math.min(0.85 * th * camera.aspect, 0.45 * th); orbit.dist = Math.min(800, 113 / Math.sin(Math.atan(lim))); }
   else if (titleK > 0) titleK = Math.max(0, titleK - dt / 1.8);
   const tk = titleK * titleK * (3 - 2 * titleK);
   _spC.set(CENTRE.x, 0, CENTRE.z); const cp = Math.cos(orbit.pitch);
   _spPos.set(Math.sin(orbit.yaw) * cp, Math.sin(orbit.pitch), Math.cos(orbit.yaw) * cp).multiplyScalar(orbit.dist).add(_spC);
   _spT.copy(_spC);
   if (tk > 0) { _spF.subVectors(_spC, _spPos).normalize(); _spR.crossVectors(_spF, _spUp).normalize();
-    if (wide) _spT.addScaledVector(_spR, -0.5 * orbit.dist * th * camera.aspect * tk); else _spT.addScaledVector(_spUp, 0.48 * orbit.dist * th * tk); }
+    if (wide) _spT.addScaledVector(_spR, -0.42 * orbit.dist * th * camera.aspect * tk); else _spT.addScaledVector(_spUp, 0.48 * orbit.dist * th * tk); }
   _spEye.copy(camera.position); _spQ0.copy(camera.quaternion); _spQ1.setFromRotationMatrix(_spM.lookAt(_spPos, _spT, _spUp));
   camera.position.lerpVectors(_spEye, _spPos, e);
   const er = Math.min(1, spaceT / 0.7), es = er * er * (3 - 2 * er); camera.quaternion.slerpQuaternions(_spQ0, _spQ1, es);   // the view turns to the bubble early in the flight out
