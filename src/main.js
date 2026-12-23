@@ -628,7 +628,7 @@ const planter = createPlanter({ scene, camera, garden, heightAt, hint: (m, ms) =
 const sunLight = new THREE.DirectionalLight(0xffffff, 3);
 sunLight.castShadow = true; sunLight.shadow.mapSize.set(G.shadow, G.shadow);
 Object.assign(sunLight.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 320 });
-sunLight.shadow.bias = -0.00005; sunLight.shadow.normalBias = 0.014;   // (3 cm between them: any more and a shadow starts clear of what casts it. The filter allows for slope: finish.js)
+sunLight.shadow.bias = -0.00004; sunLight.shadow.normalBias = 0.014;   // (under 3 cm between them: any more and a shadow starts clear of what casts it. What a slope needs is added by the filter: finish.js)
 sunLight.shadow.radius = 0.012;
 scene.add(sunLight, sunLight.target);
 const glass = createGlobes({ globes, U, COMMON, sun: sunLight, centre: new THREE.Vector3(layout.globeLawn.x, 1.5, layout.globeLawn.z), lite: LITE }); scene.add(glass.mesh, glass.spots);
@@ -1612,7 +1612,7 @@ function weatherSummary() {
   if (wxBusy) return 'asking open-meteo.com for the weather…';
   return `the live weather can’t be reached from this page${wxErr ? ' (' + wxErr + ')' : ''}; using the sliders below.\nPages on claude.ai may not call outside services; the GitHub Pages copy can.`;
 }
-const _a = new THREE.Vector3(), _sunCol = new THREE.Color(), FOG_NIGHT = new THREE.Color(0.004, 0.006, 0.012), FOG_DAY = new THREE.Color(0.40, 0.48, 0.60), FOG_TWI = new THREE.Color(0.30, 0.17, 0.14), _fogGrey = new THREE.Color();
+const _a = new THREE.Vector3(), _sunCol = new THREE.Color(), FOG_NIGHT = new THREE.Color(0.004, 0.006, 0.012), FOG_DAY = new THREE.Color(0.32, 0.39, 0.50), FOG_TWI = new THREE.Color(0.30, 0.17, 0.14), _fogGrey = new THREE.Color();
 const _dayAmb = new THREE.Vector3(0.42, 0.50, 0.64), NEB_COL = new THREE.Color(1.0, 0.63, 0.34), NEB_I = 1.25;   // the nebula's light: gold, and strong enough to cast shadows
 const lightDir = new THREE.Vector3(0, 1, 0), _up = new THREE.Vector3(0, 1, 0), _moonAmb = new THREE.Vector3(0.026, 0.034, 0.06);   // skyglow on a moonless night, plus moonlight at full moon
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -1626,9 +1626,9 @@ function applyTimeOfDay() {
   U.uAmb.value.copy(_a);
   _sunCol.setRGB(1.0, 0.55, 0.30).lerp(new THREE.Color(1.0, 0.95, 0.88), sstep(0.0, 0.35, sy));
   const dim = 1 - 0.84 * WX.over;                      // a solid deck lets little direct light through
-  const sunPhys = 3.6 * sstep(-0.02, 0.25, sy) * dim;
+  const sunPhys = 5.4 * sstep(-0.02, 0.25, sy) * dim;   // strong against the light from all round: it is what lights and shadows are made of
   U.uSun.value.set(_sunCol.r, _sunCol.g, _sunCol.b).multiplyScalar(sunPhys * Math.max(sy, 0) / Math.PI * 1.3);
-  U.uSunCol.value.set(_sunCol.r, _sunCol.g, _sunCol.b).multiplyScalar(sunPhys);
+  U.uSunCol.value.set(_sunCol.r, _sunCol.g, _sunCol.b).multiplyScalar(sunPhys * 0.67);   // (as the clouds take it)
   // one light casts the shadows: the sun while it is up, and otherwise the nebula, broad and golden, low in the north (so walking up the garden you walk into it)
   if (sy > -0.03) { sunLight.color.copy(_sunCol); sunLight.intensity = sunPhys; lightDir.copy(sd); sunLight.shadow.radius = 0.012; }
   else { sunLight.color.copy(NEB_COL); sunLight.intensity = NEB_I * (1 - day) * sstep(-0.03, -0.1, sy) * dim * S.moon; lightDir.copy(NEB_LIGHT); sunLight.shadow.radius = 0.05; }
@@ -1636,7 +1636,7 @@ function applyTimeOfDay() {
     if (sy <= -0.03) U.uSun.value.copy(U.uKeyCol.value).multiplyScalar(Math.max(lightDir.y, 0) / Math.PI * 1.3); }
   U.uNebG.value = (1 - 0.68 * day) * (1 - 0.9 * WX.over); envSkyMat.uniforms.uNebG.value = U.uNebG.value * (1 - 0.55 * (1 - day));   // (the light it casts directly is not counted again in the light from all round)
   { const mup = sstep(-0.02, 0.15, SKY.moon.y); moonLight.intensity = 0.5 * (1 - day) * Math.pow(SKY.moonLit, 1.3) * mup * S.moon * dim; }
-  hemi.intensity = 0.62 + 0.55 * (1 - day) - 0.2 * WX.over * day; hemi.color.copy(HEMI_N).lerp(HEMI_D, day); hemi.groundColor.copy(HEMI_NG).lerp(HEMI_DG, day);   // so what faces away from the light is dim, not black
+  const high = sstep(0.08, 0.45, sy); hemi.intensity = 1.17 * (1 - day) + (0.28 + 0.16 * WX.over + 0.34 * (1 - high)) * day; hemi.color.copy(HEMI_N).lerp(HEMI_D, day); hemi.groundColor.copy(HEMI_NG).lerp(HEMI_DG, day);   // so what faces away from the light is dim, not black
   U.uFogColor.value.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(FOG_TWI, twi * 0.5 * (1 - day * 0.6));
   U.uFogColor.value.lerp(_fogGrey.setRGB(0.34, 0.36, 0.39).multiplyScalar(0.03 + 0.97 * day), WX.over * 0.85);
   U.uLightGain.value = (1 - 0.45 * sstep(0.12, 0.5, sy)) * S.exhibit;   // the exhibit's lights stay up until the sun is well clear of the wall
@@ -1647,7 +1647,7 @@ function applyTimeOfDay() {
   refreshEnv(`${Math.round(sy * 80)}|${Math.round(day * 20)}|${Math.round(twi * 10)}|${Math.round(WX.over * 4)}`, clock.elapsedTime);
   renderer.toneMappingExposure = (1.05 + 0.12 * day) * S.exposure;   // (for what still draws straight to the screen: the film's own shots)
   U.uExhibit.value = 2.6 * (1 - 0.74 * day);   // by day a lantern is a small thing
-  holeMat.uniforms.uExpose.value = (1.55 - 0.1 * day) * (1 + 0.55 * U.uOut.value * (1 - day)) * S.exposure; holeMat.uniforms.uLook.value.set(1.3 - 0.06 * day, 1.3 - 0.24 * day, 1 - 0.5 * day);
+  holeMat.uniforms.uExpose.value = (1.55 - 0.1 * day) * (1 + 0.55 * U.uOut.value * (1 - day)) * S.exposure; holeMat.uniforms.uLook.value.set(1.3 + (0.14 * high * (1 - 0.5 * WX.over) - 0.05 * (1 - high)) * day, 1.3 - 0.05 * day, 1 - 0.5 * day);
   U.uFogDensity.value = (0.0125 - 0.0072 * day) * S.fog * (1 + 3.2 * WX.fog + 0.7 * WX.rain + 1.2 * WX.snow); scene.fog.density = U.uFogDensity.value;
   bloom.threshold = 0.62 + 0.5 * day; bloom.strength = (0.75 - 0.3 * day) * S.bloom;
 }

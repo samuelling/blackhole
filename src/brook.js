@@ -6,6 +6,7 @@
 // that only ever goes down. From those come the channel cut into the ground (field.js heightAt), the meshes for banks and water, the
 // mask that keeps turf, grass, plants and trees out of it, and the distances the sound uses.
 import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -86,7 +87,7 @@ export function makeBrook(base, edgeR, CENTRE) {
 }
 
 /** Everything you see of it: banks, water, pond, the slabs over it, the fall. ground(x, z) is the cut ground (field.js terrainAt). */
-export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, lite, bridge }) {
+export function createBrookView({ brook: B, U, COMMON, P, gravel, slab, wn, ground, lite, bridge }) {
   const group = new THREE.Group(); group.name = 'brook';
   const pos = [], nor = [], hgt = [], idx = [];
   // each point stands on the cut ground itself, faces the way that ground slopes, and knows how high it is above the water (ground.js clothes it by that)
@@ -154,12 +155,21 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
       }` });
   const water = new THREE.Mesh(wg, waterMat); water.renderOrder = 2; group.add(water);
 
-  // slabs: a footbridge where a walk crosses, a lintel where the wall does
-  const slabMat = P.std({ color: 0x6d6a63, normalMap: gravel.nor, roughness: 0.95 }, { key: 'brookslab', packN: true });
+  // slabs: a footbridge where a walk crosses, a lintel where the wall does. As a clapper bridge is made: long stones side by side from bank to bank,
+  // level on top, no two quite of a length, their edges worn round
+  const slabMat = slab || P.std({ color: 0x6d6a63, normalMap: gravel.nor, roughness: 0.95 }, { key: 'brookslab', packN: true });
+  const clapper = (across, th, along, seed) => { const n = Math.max(2, Math.round(across / 0.42)), w = across / n, out = [], h = k => { const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); }, wave = (t, k) => Math.sin(t * 2.3 + h(k) * 9) * 0.6 + Math.sin(t * 6.1 + h(k + 1) * 9) * 0.4;
+    for (let i = 0; i < n; i++) { const hx = w / 2 - 0.007, hy = th / 2 * (0.95 + 0.35 * h(i * 7)), hz = along / 2 + (h(i * 7 + 1) - 0.35) * 0.16, b = 0.032, cx = (i + 0.5) * w - across / 2, cz = (h(i * 7 + 2) - 0.5) * 0.10;
+      const g = new THREE.BoxGeometry(2, 2, 2, 8, 4, 26), p = g.attributes.position; g.deleteAttribute('uv'); g.deleteAttribute('normal'); const near = (t, l) => { const f = Math.min(0.9, 2.2 * b / l), a = Math.abs(t); return Math.sign(t) * (a < 0.7 ? a / 0.7 * (1 - f) : 1 - f * (1 - (a - 0.7) / 0.3)); };   // most of the points go to the edges, which are round
+      for (let k = 0; k < p.count; k++) { const u = near(p.getX(k), hx), v = near(p.getY(k), hy), t = near(p.getZ(k), hz); let x = u * hx, y = v * hy, z = t * hz; const ix = Math.max(-hx + b, Math.min(hx - b, x)), iy = Math.max(-hy + b, Math.min(hy - b, y)), iz = Math.max(-hz + b, Math.min(hz - b, z)), dx = x - ix, dy = y - iy, dz = z - iz, l = Math.hypot(dx, dy, dz);
+        if (l > 1e-6) { const m = b / Math.max(l, b); x = ix + dx * m; y = iy + dy * m; z = iz + dz * m; }
+        x += Math.sign(u) * Math.pow(Math.abs(u), 6) * wave(z, i * 5 + (u > 0 ? 1 : 3)) * 0.013; z += Math.sign(t) * Math.pow(Math.abs(t), 10) * wave(x * 4, i * 5 + 11) * 0.03; y += (v > 0 ? 0.0035 : 0.012) * wave(z * 1.7 + x * 3, i * 5 + 17);
+        p.setXYZ(k, x + cx, y - (hy - th / 2), z + cz); }
+      const m = mergeVertices(g, 1e-5); m.computeVertexNormals(); m.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(m.attributes.position.count * 2), 2)); out.push(m); }
+    return mergeGeometries(out, false); };
   const kit = bridge && bridge.scene ? bridgeKit(bridge, P) : null;
   for (const d of B.decks) { if (kit && d.kind === 'bridge') continue;
-    const th = d.kind === 'lintel' ? 0.2 : 0.16, g = new THREE.BoxGeometry(d.across, th, d.along), m = new THREE.Mesh(g, slabMat);
-    { const u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, (p.getX(i) + p.getY(i)) / 2.2 + d.x * 0.3, (p.getZ(i) + p.getY(i)) / 2.2); }
+    const th = d.kind === 'lintel' ? 0.2 : 0.16, m = new THREE.Mesh(clapper(d.across, th, d.along, d.x + d.z * 3.1), slabMat);
     const top = Math.max(ground(d.x - d.tz * d.across / 2, d.z + d.tx * d.across / 2), ground(d.x + d.tz * d.across / 2, d.z - d.tx * d.across / 2)) + (d.kind === 'lintel' ? 0.015 : 0.05);   // level with the ground either side
     m.position.set(d.x, top - th / 2, d.z); m.rotation.y = Math.atan2(-d.tx, -d.tz);                                  // its long side across the water
     m.castShadow = m.receiveShadow = true; group.add(m); d.top = m.position.y + th / 2; }

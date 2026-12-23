@@ -36,7 +36,11 @@ export function softShadows(depth, width) {
   // how the receiver slopes in the shadow map, so a wide search does not find the ground shadowing itself
   s = s.replace('shadowCoord.z += shadowBias;', `shadowCoord.z += shadowBias;
     vec3 sdx = dFdx(shadowCoord.xyz), sdy = dFdy(shadowCoord.xyz); float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
-    vec2 slopeUV = abs(sdet) < 1e-14 ? vec2(0.0) : clamp(vec2(sdy.y * sdx.z - sdx.y * sdy.z, sdx.x * sdy.z - sdy.x * sdx.z) / sdet, vec2(-1.2), vec2(1.2));`);
+    vec2 slopeUV = abs(sdet) < 1e-14 ? vec2(0.0) : clamp(vec2(sdy.y * sdx.z - sdx.y * sdy.z, sdx.x * sdy.z - sdy.x * sdx.z) / sdet, vec2(-1.2), vec2(1.2));
+    shadowCoord.z -= min((abs(slopeUV.x) + abs(slopeUV.y)) * 1.1 / shadowMapSize.x, 0.0006);   // a texel of the map is flat where the surface is not: allow for just that much, and a shadow can start where the thing stands
+    #ifdef TRANSLUCENT
+      shadowCoord.z -= 0.00016;   // a leaf is lit by a rounder normal than its own and would shade itself: it gets five centimetres more
+    #endif`);
   THREE.ShaderChunk.shadowmap_pars_fragment = 'float gShade = 1.0;   // how much of the light that casts shadows reaches this point (for what else wants to know: light through leaves)\n' + s;
   const lf = THREE.ShaderChunk.lights_fragment_begin, line = /directLight\.color \*= (\( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap[^;]*);/;
   if (line.test(lf)) THREE.ShaderChunk.lights_fragment_begin = lf.replace(line, 'gShade = $1; directLight.color *= gShade;');

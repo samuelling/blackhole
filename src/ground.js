@@ -93,15 +93,16 @@ Slab slabAt(vec2 p, vec2 dpx, vec2 dpy, float px){
   float dl = (u - jl) * arc, dr = (jr - u) * arc, di = r - ra, dox = rb - r, m = min(min(dl, dr), min(di, dox));
   vec2 side = m == dl ? -et : m == dr ? et : m == di ? -er : er;
   vec2 hid = vec2(mod(id, n) + 0.5, fi); float h1 = ph1(hid), h2 = ph1(hid + 3.7), h3 = ph1(hid + 9.1), see = clamp(0.011 / max(px, 1e-4), 0.0, 1.0);
-  m += (gnoise(p * 34.0) - 0.5) * 0.006;                                                                    // the arrises have worn unevenly
-  S.joint = (1.0 - smoothstep(0.0022, 0.0062, m)) * see;
-  S.lean = side * (1.0 - smoothstep(0.004, 0.022, m)) * 0.62 * see + (vec2(h2, h3) - 0.5) * 0.05;
+  float wr = abs(dot(er, dpx)) + abs(dot(er, dpy)) + 1e-5, wt = abs(dot(et, dpx)) + abs(dot(et, dpy)) + 1e-5, wm = m == dl || m == dr ? wt : wr;   // how much of the way across a line one pixel takes in: a line finer than that is a tint, not a row of dots
+  m += (gnoise(p * 34.0) - 0.5) * 0.006 * (1.0 - smoothstep(0.004, 0.012, wm));                                 // the arrises have worn unevenly
+  S.joint = mix(1.0 - smoothstep(0.0022, 0.0062, m), max(0.0, min(m + 0.5 * wm, 0.0042) - max(m - 0.5 * wm, -0.0042)) / wm, smoothstep(0.002, 0.006, wm));
+  S.lean = side * (1.0 - smoothstep(0.004, 0.022, m)) * 0.62 * see * (1.0 - smoothstep(0.006, 0.022, wm)) + (vec2(h2, h3) - 0.5) * 0.05;
   S.dark = PK[i]; S.tone = 0.80 + 0.36 * h1;
   float a = h2 * 6.2831853, ca = cos(a), sa = sin(a); mat2 M = mat2(ca, sa, -sa, ca); float k = 1.0 / 1.55;
   S.uv = M * p * k + vec2(h1, h3) * 9.0; S.dx = M * dpx * k; S.dy = M * dpy * k;
   // set into the big ring: a brass line, and twenty-four brass studs, one to an hour of the sky
-  S.brass = 0.0; if (big) { float line = 1.0 - smoothstep(0.0045, 0.0062, abs(r - 6.51)); float ha = (atan(q.y, q.x) / 6.2831853) * 24.0, hf = (fract(ha + 0.5) - 0.5) * 6.2831853 * r / 24.0; float sd = length(vec2(hf, r - 6.85));
-    float stud = 1.0 - smoothstep(0.026, 0.029, sd); S.brass = max(line * clamp(0.012 / max(px, 1e-4), 0.0, 1.0), stud * clamp(0.05 / max(px, 1e-4), 0.0, 1.0)); if (stud > 0.5) { S.lean = (et * hf + er * (r - 6.85)) / 0.029 * 0.7; S.joint = 0.0; } }
+  S.brass = 0.0; if (big) { float ld = abs(r - 6.51), line = mix(1.0 - smoothstep(0.0045, 0.0062, ld), max(0.0, min(ld + 0.5 * wr, 0.0053) - max(ld - 0.5 * wr, -0.0053)) / wr, smoothstep(0.002, 0.006, wr)), sw = max(wr, wt) * 0.6; float ha = (atan(q.y, q.x) / 6.2831853) * 24.0, hf = (fract(ha + 0.5) - 0.5) * 6.2831853 * r / 24.0; float sd = length(vec2(hf, r - 6.85));
+    float stud = (1.0 - smoothstep(0.026 - sw, 0.029 + sw, sd)) * min(1.0, 0.045 / sw); S.brass = max(line, stud); if (stud > 0.5) { S.lean = (et * hf + er * (r - 6.85)) / 0.029 * 0.7; S.joint = 0.0; } }
   return S; }`;
 
 // ----------------------------------------------------------------------- the ground itself, and the grass on it

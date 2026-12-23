@@ -195,7 +195,8 @@ export function simulate(settings, real) {
     for (let e = 0; e < NE; e++) for (let k = 0; k < ND; k++) {   // the mean of the leaves alike in how much sun they get: those still up, or, once none are, the last to go
       let r = 0, g = 0, b = 0, n = 0, last = 0; for (let j = 0; j < NJ; j++) if (falls[e * NJ + j] > falls[e * NJ + last]) last = j;
       for (let j = 0; j < NJ; j++) { if (falls[e * NJ + j] - D0 <= k && j !== last) continue; const o = ((si * NC + e * NJ + j) * TW + k) * 4; reflect(table[o] / 255 * Q.C, table[o + 1] / 255 * Q.X, table[o + 2] / 255 * Q.A, table[o + 3] / 255 * Q.T, rf); r += rf[0]; g += rf[1]; b += rf[2]; n++; }
-      const o = ((SPECIES.length * NC + si * NE + e) * TW + k) * 4; table[o] = 255 * Math.sqrt(clamp(r / n, 0, 1)); table[o + 1] = 255 * Math.sqrt(clamp(g / n, 0, 1)); table[o + 2] = 255 * Math.sqrt(clamp(b / n, 0, 1)); table[o + 3] = 255; }
+      const o = ((SPECIES.length * NC + si * NE + e) * TW + k) * 4, l = 0.3 * r + 0.59 * g + 0.11 * b;   // (red, gold and green averaged come out a dull tan, which is not what an eye makes of them: some of the colour is given back)
+      [r, g, b].forEach((v, c) => { table[o + c] = 255 * Math.sqrt(clamp((l + (v - l) * 1.28) / n * 1.1, 0.002, 1)); }); table[o + 3] = 255; }
     // the colour of what is coming down now: leaves about to fall, else whatever is still up
     for (let k = 0; k < ND; k++) {
       let r = 0, g = 0, b = 0, n = 0;

@@ -1334,7 +1334,7 @@ export function createGarden({ scene, renderer, U, COMMON, layout, assets, treeS
   // the year's leaf model: a table of every leaf class's pigments by day, and each species' fall
   const leafTab = new THREE.DataTexture(new Uint8Array((ND + 1) * SPECIES.length * (NC + NE) * 4), ND + 1, SPECIES.length * (NC + NE), THREE.RGBAFormat, THREE.UnsignedByteType);
   leafTab.magFilter = leafTab.minFilter = THREE.NearestFilter; leafTab.generateMipmaps = false; leafTab.needsUpdate = true; U.uLeafTab = { value: leafTab };
-  const brook = createBrook({ U, COMMON, P, gravel: { diff: TX.gr_lime_c, nor: TX.gr_chip_n, bank: bankMat }, wn: TX.waternormals, lite, bridge: assets.models.bridge }); scene.add(brook.group);
+  const brook = createBrook({ U, COMMON, P, gravel: { diff: TX.gr_lime_c, nor: TX.gr_chip_n, bank: bankMat }, slab: stone({ moss: 0.7, color: new THREE.Color(0.92, 0.98, 1.02), scale: 0.9, key: 'sl' }), wn: TX.waternormals, lite, bridge: assets.models.bridge }); scene.add(brook.group);
   if (assets.models.bridge) for (const d of BROOK.decks) if (d.kind === 'bridge') {   // the footbridges' side rails are solid: you leave a bridge by its ends
     const th = Math.atan2(-d.tx, -d.tz), c = Math.cos(th), sn = Math.sin(th), S = d.across, W = d.along;
     for (const side of [-1, 1]) { const z = side * (W / 2 + 0.065); for (let x = -S / 2 + 0.1; x <= S / 2 - 0.1; x += 0.15) blockWall(d.x + x * c + z * sn, d.z - x * sn + z * c, 0.12); } }
