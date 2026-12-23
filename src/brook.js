@@ -6,6 +6,7 @@
 // that only ever goes down. From those come the channel cut into the ground (field.js heightAt), the meshes for banks and water, the
 // mask that keeps turf, grass, plants and trees out of it, and the distances the sound uses.
 import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -86,29 +87,26 @@ export function makeBrook(base, edgeR, CENTRE) {
 }
 
 /** Everything you see of it: banks, water, pond, the slabs over it, the fall. ground(x, z) is the cut ground (field.js terrainAt). */
-export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, lite, bridge }) {
+export function createBrookView({ brook: B, U, COMMON, P, gravel, slab, wn, ground, lite, bridge }) {
   const group = new THREE.Group(); group.name = 'brook';
-  const pos = [], col = [], uv = [], idx = [];
-  const dry = [0.26, 0.25, 0.21], wet = [0.2, 0.18, 0.15], turf = [0.19, 0.25, 0.11], silt = [0.12, 0.115, 0.09];
-  const vert = (x, z, sink, wy) => { const y = ground(x, z) - sink, h = y - wy, k = ss(0.14, 0.02, h), g = ss(0.08, 0.22, h); pos.push(x, y, z); uv.push(x / 1.6, z / 1.6);
-    const deep = ss(0.12, 0.5, -h), mottle = 0.8 + 0.4 * (Math.sin(x * 3.1 + z * 1.7) * Math.sin(x * 1.3 - z * 2.9) * 0.5 + 0.5);
-    for (let c = 0; c < 3; c++) col.push(lerp(lerp(lerp(dry[c], wet[c], k), turf[c], g), silt[c], deep) * mottle); };
+  const pos = [], nor = [], hgt = [], idx = [];
+  // each point stands on the cut ground itself, faces the way that ground slopes, and knows how high it is above the water (ground.js clothes it by that)
+  const vert = (x, z, sink, wy) => { const y = ground(x, z), e = 0.07, nx = ground(x - e, z) - ground(x + e, z), nz = ground(x, z - e) - ground(x, z + e), l = Math.hypot(nx, 2 * e, nz); pos.push(x, y - sink, z); nor.push(nx / l, 2 * e / l, nz / l); hgt.push(y - wy); };
   // the banks, as a ribbon of cross-sections along the brook
   let first = 0; while (first < B.n - 1 && Math.hypot(B.X[first] - B.POND.x, B.Z[first] - B.POND.z) < B.pondR(Math.atan2(B.Z[first] - B.POND.z, B.X[first] - B.POND.x)) - 0.4) first++;
-  const NS = 11;
+  const UP = [0.8, 0.6, 0.42, 0.26, 0.12], NS = 23;
   for (let i = first; i < B.n; i++) { const hw = B.HW[i], bw = B.BW[i], nx = -B.TZ[i], nz = B.TX[i];
-    const offs = [hw + bw + 0.45, hw + bw, hw + 0.55 * bw, hw + 0.2 * bw, hw + 0.03, hw * 0.55];
-    for (let k = 0; k < NS; k++) { const o = k < 5 ? -offs[k] : k === 5 ? 0 : offs[10 - k], a = Math.abs(o); vert(B.X[i] + nx * o, B.Z[i] + nz * o, a > hw + bw - 0.01 ? (a > hw + bw + 0.2 ? 0.12 : 0.02) : 0, B.WY[i]); }
+    const offs = [hw + bw + 0.55, hw + bw + 0.25, hw + bw, ...UP.map(u => hw + u * bw), hw + 0.03, hw * 0.75, hw * 0.4];
+    for (let k = 0; k < NS; k++) { const q = k < 11 ? k : 22 - k, o = k < 11 ? -offs[k] : k === 11 ? 0 : offs[q]; vert(B.X[i] + nx * o, B.Z[i] + nz * o, k === 11 ? 0 : q === 0 ? 0.10 : q === 1 ? 0.012 : q === 2 ? 0.004 : 0, B.WY[i]); }
     if (i > first) { const a = (i - first - 1) * NS, b = a + NS; for (let k = 0; k < NS - 1; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1); } }
   // the pond's banks and bed: rings about its centre
-  { const base = pos.length / 3, NA = 72, rings = [[1, B.POND.bank + 0.45], [1, B.POND.bank], [1, 0.55 * B.POND.bank], [1, 0.2 * B.POND.bank], [1, 0.03], [0.8, 0], [0.4, 0], [0, 0]];
+  { const base = pos.length / 3, NA = 128, b = B.POND.bank, rings = [[1, b + 0.55, 0.10], [1, b + 0.25, 0.012], [1, b, 0.004], ...UP.map(u => [1, u * b, 0]), [1, 0.03, 0], [0.9, 0, 0], [0.7, 0, 0], [0.4, 0, 0], [0, 0, 0]];
     for (let a = 0; a < NA; a++) { const th = a / NA * 6.2832, R = B.pondR(th), cx = Math.cos(th), cz = Math.sin(th);
-      rings.forEach(([q, o], k) => { const r = R * q + o; vert(B.POND.x + cx * r, B.POND.z + cz * r, k === 0 ? 0.12 : k === 1 ? 0.02 : 0, B.pondY); }); }
+      for (const [q, o, sink] of rings) { const r = R * q + o; vert(B.POND.x + cx * r, B.POND.z + cz * r, sink, B.pondY); } }
     const NR = rings.length; for (let a = 0; a < NA; a++) { const p = base + a * NR, q = base + ((a + 1) % NA) * NR; for (let k = 0; k < NR - 1; k++) idx.push(p + k, p + k + 1, q + k, q + k, p + k + 1, q + k + 1); } }
-  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  bg.setIndex(idx); bg.computeVertexNormals();
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); bg.setAttribute('aBank', new THREE.Float32BufferAttribute(hgt, 1)); bg.setIndex(idx);
   gravel.diff.wrapS = gravel.diff.wrapT = THREE.RepeatWrapping;
-  const banks = new THREE.Mesh(bg, P.std({ map: gravel.diff, normalMap: gravel.nor, roughness: 0.92, vertexColors: true, side: THREE.DoubleSide }, { key: 'brookbank' })); banks.receiveShadow = true; group.add(banks);
+  const banks = new THREE.Mesh(bg, gravel.bank); banks.receiveShadow = true; group.add(banks);
 
   // the water: a ribbon at the water level, and the pond's surface; each vertex carries which way and how fast the water runs
   const wp = [], wf = [], wq = [], wi = [];
@@ -128,7 +126,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
     vertexShader: `attribute vec2 aFlow; attribute vec3 aQ; varying vec3 vW; varying vec2 vFlow; varying vec3 vQ;
       void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vFlow = aFlow; vQ = aQ; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: COMMON + `
-      uniform sampler2D tWN; uniform vec3 uSunCol; uniform vec3 uSunDir; uniform float uExhibit;
+      uniform sampler2D tWN; uniform vec3 uKeyCol; uniform vec3 uKeyDir; uniform float uExhibit;
       varying vec3 vW; varying vec2 vFlow; varying vec3 vQ;
       void main(){
         vec2 p = vW.xz; float q = abs(vQ.x), spd = length(vFlow);
@@ -151,18 +149,27 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
         float fn = mix(vnoise(ub * 3.3), vnoise(ua * 3.3), wa) * 0.6 + mix(vnoise(ub * 9.0 + 5.0), vnoise(ua * 9.0 + 5.0), wa) * 0.4;
         float foam = smoothstep(0.64, 0.84, fn + 0.2 * smoothstep(0.75, 1.0, q) * min(spd * 1.5, 1.0) + 0.6 * vQ.z - 0.12) * max(smoothstep(0.3, 0.8, spd), vQ.z);   // none on still water
         c = mix(c, vec3(0.8, 0.85, 0.88) * (uAmb * 0.9 + uSun * 0.3 + gl * 0.4), foam * 0.8); a = max(a, foam * 0.85);
-        vec3 H = normalize(uSunDir + V); float spec = pow(max(dot(N, H), 0.0), 420.0) * step(0.0, uSunDir.y); c += uSunCol * spec * 4.0; a = max(a, min(1.0, spec * 3.0));
+        vec3 H = normalize(uKeyDir + V); float spec = pow(max(dot(N, H), 0.0), 420.0); c += uKeyCol * spec * 4.0; a = max(a, min(1.0, spec * 3.0));
         c *= mix(1.0, drainAt(vW), 0.93); c = gshift(c, vW);
         gl_FragColor = vec4(mix(uFogColor, c, fogF(distance(cameraPosition, vW))), a);
       }` });
   const water = new THREE.Mesh(wg, waterMat); water.renderOrder = 2; group.add(water);
 
-  // slabs: a footbridge where a walk crosses, a lintel where the wall does
-  const slabMat = P.std({ color: 0x6d6a63, normalMap: gravel.nor, roughness: 0.95 }, { key: 'brookslab' });
+  // slabs: a footbridge where a walk crosses, a lintel where the wall does. As a clapper bridge is made: long stones side by side from bank to bank,
+  // level on top, no two quite of a length, their edges worn round
+  const slabMat = slab || P.std({ color: 0x6d6a63, normalMap: gravel.nor, roughness: 0.95 }, { key: 'brookslab', packN: true });
+  const clapper = (across, th, along, seed) => { const n = Math.max(2, Math.round(across / 0.42)), w = across / n, out = [], h = k => { const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); }, wave = (t, k) => Math.sin(t * 2.3 + h(k) * 9) * 0.6 + Math.sin(t * 6.1 + h(k + 1) * 9) * 0.4;
+    for (let i = 0; i < n; i++) { const hx = w / 2 - 0.007, hy = th / 2 * (0.95 + 0.35 * h(i * 7)), hz = along / 2 + (h(i * 7 + 1) - 0.35) * 0.16, b = 0.032, cx = (i + 0.5) * w - across / 2, cz = (h(i * 7 + 2) - 0.5) * 0.10;
+      const g = new THREE.BoxGeometry(2, 2, 2, 8, 4, 26), p = g.attributes.position; g.deleteAttribute('uv'); g.deleteAttribute('normal'); const near = (t, l) => { const f = Math.min(0.9, 2.2 * b / l), a = Math.abs(t); return Math.sign(t) * (a < 0.7 ? a / 0.7 * (1 - f) : 1 - f * (1 - (a - 0.7) / 0.3)); };   // most of the points go to the edges, which are round
+      for (let k = 0; k < p.count; k++) { const u = near(p.getX(k), hx), v = near(p.getY(k), hy), t = near(p.getZ(k), hz); let x = u * hx, y = v * hy, z = t * hz; const ix = Math.max(-hx + b, Math.min(hx - b, x)), iy = Math.max(-hy + b, Math.min(hy - b, y)), iz = Math.max(-hz + b, Math.min(hz - b, z)), dx = x - ix, dy = y - iy, dz = z - iz, l = Math.hypot(dx, dy, dz);
+        if (l > 1e-6) { const m = b / Math.max(l, b); x = ix + dx * m; y = iy + dy * m; z = iz + dz * m; }
+        x += Math.sign(u) * Math.pow(Math.abs(u), 6) * wave(z, i * 5 + (u > 0 ? 1 : 3)) * 0.013; z += Math.sign(t) * Math.pow(Math.abs(t), 10) * wave(x * 4, i * 5 + 11) * 0.03; y += (v > 0 ? 0.0035 : 0.012) * wave(z * 1.7 + x * 3, i * 5 + 17);
+        p.setXYZ(k, x + cx, y - (hy - th / 2), z + cz); }
+      const m = mergeVertices(g, 1e-5); m.computeVertexNormals(); m.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(m.attributes.position.count * 2), 2)); out.push(m); }
+    return mergeGeometries(out, false); };
   const kit = bridge && bridge.scene ? bridgeKit(bridge, P) : null;
   for (const d of B.decks) { if (kit && d.kind === 'bridge') continue;
-    const th = d.kind === 'lintel' ? 0.2 : 0.16, g = new THREE.BoxGeometry(d.across, th, d.along), m = new THREE.Mesh(g, slabMat);
-    { const u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, (p.getX(i) + p.getY(i)) / 2.2 + d.x * 0.3, (p.getZ(i) + p.getY(i)) / 2.2); }
+    const th = d.kind === 'lintel' ? 0.2 : 0.16, m = new THREE.Mesh(clapper(d.across, th, d.along, d.x + d.z * 3.1), slabMat);
     const top = Math.max(ground(d.x - d.tz * d.across / 2, d.z + d.tx * d.across / 2), ground(d.x + d.tz * d.across / 2, d.z - d.tx * d.across / 2)) + (d.kind === 'lintel' ? 0.015 : 0.05);   // level with the ground either side
     m.position.set(d.x, top - th / 2, d.z); m.rotation.y = Math.atan2(-d.tx, -d.tz);                                  // its long side across the water
     m.castShadow = m.receiveShadow = true; group.add(m); d.top = m.position.y + th / 2; }
@@ -222,7 +229,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
     for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), k = 1 + 0.16 * Math.sin(x * 2.7 + y * 1.3) * Math.sin(z * 3.1 - y * 2.2) + 0.09 * Math.sin(x * 5.3 - z * 4.1 + y * 6.0); rp.setXYZ(i, x * k, y * k, z * k); }
     rg.computeVertexNormals();
     for (let i = R.length - 1; i >= 0; i--) if (R[i][3] <= 0.34) loose.unshift(R.splice(i, 1)[0]);
-    const rocks = new THREE.InstancedMesh(rg, P.std({ color: 0xffffff, normalMap: gravel.nor, roughness: 0.94 }, { key: 'brookrock' }), Math.max(1, R.length)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
+    const rocks = new THREE.InstancedMesh(rg, P.std({ color: 0xffffff, normalMap: gravel.nor, roughness: 0.94 }, { key: 'brookrock', packN: true }), Math.max(1, R.length)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
     R.forEach(([x, y, z, r, a, b, d, f], i) => { e.set((a - 0.5) * 0.9, b * 6.283, (d - 0.5) * 0.9); q.setFromEuler(e); M.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(r * (0.85 + 0.5 * a), r * (0.5 + 0.35 * b), r * (0.85 + 0.5 * d))); rocks.setMatrixAt(i, M);
       const g = 0.55 + 0.6 * f; rocks.setColorAt(i, c.setRGB(0.4 * g, 0.39 * g, 0.36 * g)); });   // grey fieldstone, some paler
     rocks.count = R.length; rocks.castShadow = rocks.receiveShadow = true; rocks.frustumCulled = false; group.add(rocks); }
@@ -255,7 +262,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
           mat4 m = modelMatrix * instanceMatrix; vec4 w = m * vec4(p, 1.0); vW = w.xyz; vN = normalize(mat3(m) * normal); vO = position; vK = aKoi; vFin = aFin; vDeep = aDeep - p.y * length(m[1].xyz);
           gl_Position = projectionMatrix * viewMatrix * w; }`,
       fragmentShader: COMMON + `
-        uniform vec3 uSunDir; uniform float uExhibit; varying vec3 vW; varying vec3 vN; varying vec3 vO; varying vec4 vK; varying float vFin; varying float vDeep;
+        uniform vec3 uKeyDir; uniform float uExhibit; varying vec3 vW; varying vec3 vN; varying vec3 vO; varying vec4 vK; varying float vFin; varying float vDeep;
         void main(){
           float sd = vK.x, v = vK.w, ang = atan(vO.x, vO.y);                                           // the pattern wraps over the back
           float n1 = vnoise(vec2(vO.z * 4.2 + sd * 17.0, ang * 1.3 + sd * 5.0)), n2 = vnoise(vec2(vO.z * 12.0 - sd * 9.0, ang * 3.2 + 3.0 + sd));
@@ -268,7 +275,7 @@ export function createBrookView({ brook: B, U, COMMON, P, gravel, wn, ground, li
           c = mix(c, white * 0.92, smoothstep(0.0, -0.07, vO.y) * 0.75);                                // pale belly
           c = mix(c, mix(c, white, 0.45), vFin);
           vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
-          vec3 light = uAmb * 0.95 + uSun * 0.34 * (0.35 + 0.65 * max(dot(N, uSunDir), 0.0)) + groundLight(vW.xz) * uExhibit * uLightGain * 0.5;
+          vec3 light = uAmb * 0.95 + uSun * 0.34 * (0.35 + 0.65 * max(dot(N, uKeyDir), 0.0)) + groundLight(vW.xz) * uExhibit * uLightGain * 0.5;
           c *= light; float under = 1.0 - exp(-max(vDeep, 0.0) * 1.7);                       // the deeper it swims, the more of the water's own colour lies over it
           c = mix(c * vec3(0.9, 0.97, 0.92), vec3(0.05, 0.075, 0.05) * light, under * 0.75);
           c *= mix(1.0, drainAt(vW), 0.93); c = gshift(c, vW);

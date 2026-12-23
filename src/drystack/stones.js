@@ -1,5 +1,6 @@
 // Procedural stone generation: six regional walling stones.
-// (From Dry Stack, samuelling/dry-stack, unchanged but for the `hooks` export and the `merged` material flag near the end.)
+// (From Dry Stack, samuelling/dry-stack, unchanged but for the `hooks` export and the `merged` material flag near the end, and `pv`:
+//  a stone is drawn fuller at its corners than the hull it is weighed and stacked by, so that neighbours look fitted and it sits on a bed, not a point.)
 // Each stone is a star-shaped surface r(d): a superellipsoid intersected with
 // bedding planes and random fracture planes, combined with a soft-min so the
 // edges are as rounded as the rock type is weathered, plus surface noise.
@@ -227,6 +228,7 @@ function makeShape(type, cls, rng) {
   // Half extents: x = length, y = height (bed), z = width.
   const ex = L / 2, ey = H / 2, ez = W / 2;
   const p = sh.p * rand(rng, 0.9, 1.1) * (blocky ? 1.35 : 1);
+  const pv = p < 2.8 ? p * 1.45 : p * 1.12;   // (as drawn: the same length, breadth and height)
   const as = sh.asym || 0;
   const exP = ex * rand(rng, 1 - as * 0.3, 1 + as * 0.2), exN = ex * rand(rng, 1 - as, 1);
   const ezP = ez * rand(rng, 1 - as * 0.3, 1 + as * 0.2), ezN = ez * rand(rng, 1 - as, 1);
@@ -260,8 +262,8 @@ function makeShape(type, cls, rng) {
   // polynomial smooth-min with a tight radius, for crisp fresh arrises
   const smin = (a, b, k2) => { const h = Math.max(k2 - Math.abs(a - b), 0) / k2; return Math.min(a, b) - h * h * k2 * 0.25; };
 
-  function r(dx, dy, dz) {
-    let rr = rWeathered(dx, dy, dz);
+  function r(dx, dy, dz, q = p) {
+    let rr = rWeathered(dx, dy, dz, q);
     lastFresh = 0;
     if (cuts.length) {
       let tc = Infinity;
@@ -280,7 +282,7 @@ function makeShape(type, cls, rng) {
     return Math.max(rr, floorR);
   }
 
-  function rWeathered(dx, dy, dz) {
+  function rWeathered(dx, dy, dz, p) {
     const exd = dx > 0 ? exP : exN, ezd = dz > 0 ? ezP : ezN;
     const eyd = eyS * (1 + taperX * dx + taperZ * dz);
     const s = Math.pow(Math.abs(dx / exd), p) + Math.pow(Math.abs(dy / eyd), p) + Math.pow(Math.abs(dz / ezd), p);
@@ -301,7 +303,7 @@ function makeShape(type, cls, rng) {
     rr *= 1 + noiseAmp * (n1 * 0.7 + n2 * 0.3) + sh.detail * n3;
     return rr;
   }
-  return { r, rWeathered, cuts, fresh: () => lastFresh, L, W, H };
+  return { r, rWeathered, cuts, fresh: () => lastFresh, L, W, H, pv };
 }
 
 const sphereCache = new Map();
@@ -610,7 +612,7 @@ export function buildStoneGeometry(st) {
   const fresh = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).normalize();
-    const rr = shape.r(v.x, v.y, v.z);
+    const rr = shape.r(v.x, v.y, v.z, shape.pv);
     fresh[i] = shape.fresh();
     v.multiplyScalar(rr);
     pos.setXYZ(i, v.x, v.y, v.z);

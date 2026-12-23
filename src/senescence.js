@@ -170,12 +170,13 @@ export function calibrate() {
 }
 
 /** Run the year. Returns
- *    table   Uint8Array, (ND + 1) x (species * NC) RGBA: per day, a leaf class's pigments; the last column holds its fall day
+ *    table   Uint8Array, (ND + 1) x (species * (NC + NE)) RGBA: per day, a leaf class's pigments; the last column holds its fall day. Below those,
+ *            a row for each species and exposure: the mean colour (its square root) of such leaves still up that day, for a crown seen from afar
  *    stats   per species: fallen[], rate[] (fraction of the crown per day), fallCol[], litterCol[] (linear RGB per day), turn, peak, bare (doy)
  *    W       the weather used */
 export function simulate(settings, real) {
   calibrate();
-  const s = Object.assign({}, DEFAULTS, settings), W = makeWeather(s, real), TW = ND + 1, table = new Uint8Array(TW * SPECIES.length * NC * 4), stats = [], rf = [0, 0, 0];
+  const s = Object.assign({}, DEFAULTS, settings), W = makeWeather(s, real), TW = ND + 1, table = new Uint8Array(TW * SPECIES.length * (NC + NE) * 4), stats = [], rf = [0, 0, 0];
   SPECIES.forEach((sp, si) => {
     const drive = treeDrive(sp, W, s), classes = leafClasses(sp, si);
     const fallen = new Float32Array(ND), fc = new Float32Array(ND * 3), fn = new Float32Array(ND), lc = new Float32Array(ND * 3), ln = new Float32Array(ND), ac = new Float32Array(ND * 3), green = new Float32Array(ND), falls = [];
@@ -191,6 +192,11 @@ export function simulate(settings, real) {
       const f16 = fall >= 9999 ? 65535 : Math.round(clamp((fall - D0) / ND, 0, 0.9999) * 65535), o = row + ND * 4;
       table[o] = f16 >> 8; table[o + 1] = f16 & 255; table[o + 2] = l.marc ? 255 : 0; table[o + 3] = 255;
     });
+    for (let e = 0; e < NE; e++) for (let k = 0; k < ND; k++) {   // the mean of the leaves alike in how much sun they get: those still up, or, once none are, the last to go
+      let r = 0, g = 0, b = 0, n = 0, last = 0; for (let j = 0; j < NJ; j++) if (falls[e * NJ + j] > falls[e * NJ + last]) last = j;
+      for (let j = 0; j < NJ; j++) { if (falls[e * NJ + j] - D0 <= k && j !== last) continue; const o = ((si * NC + e * NJ + j) * TW + k) * 4; reflect(table[o] / 255 * Q.C, table[o + 1] / 255 * Q.X, table[o + 2] / 255 * Q.A, table[o + 3] / 255 * Q.T, rf); r += rf[0]; g += rf[1]; b += rf[2]; n++; }
+      const o = ((SPECIES.length * NC + si * NE + e) * TW + k) * 4, l = 0.3 * r + 0.59 * g + 0.11 * b;   // (red, gold and green averaged come out a dull tan, which is not what an eye makes of them: some of the colour is given back)
+      [r, g, b].forEach((v, c) => { table[o + c] = 255 * Math.sqrt(clamp((l + (v - l) * 1.28) / n * 1.1, 0.002, 1)); }); table[o + 3] = 255; }
     // the colour of what is coming down now: leaves about to fall, else whatever is still up
     for (let k = 0; k < ND; k++) {
       let r = 0, g = 0, b = 0, n = 0;
@@ -205,5 +211,5 @@ export function simulate(settings, real) {
     const first = (arr, test) => { for (let k = 0; k < ND; k++) if (test(arr[k])) return D0 + k; return 9999; };
     stats.push({ fallen, rate, fallCol: fc, litterCol: lc, crownCol: ac, green, turn: first(green, v => v < 0.75), peak: first(green, v => v < 0.35), bare: first(fallen, v => v > 0.8) });
   });
-  return { table, width: TW, height: SPECIES.length * NC, stats, W };
+  return { table, width: TW, height: SPECIES.length * (NC + NE), stats, W };
 }

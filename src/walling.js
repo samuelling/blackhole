@@ -74,7 +74,8 @@ export const HEAPS = [[35.4, 63.4, 4.7, 2.9], [-35.6, 62.8, 5.3, 3.2], [35.8, -3
 const lumpOf = (hi, a) => 0.82 + 0.2 * Math.sin(3 * a + hi) + 0.12 * Math.sin(7 * a + 2 * hi);
 /** How high heap hi's mound stands above the ground here (0 off it). */
 export function moundAt(hi, x, z) { const [hx, hz, R, H] = HEAPS[hi], dx = x - hx, dz = z - hz, r = Math.hypot(dx, dz); if (r > R * 1.4) return 0; const a = Math.atan2(dz, dx);
-  return H * lumpOf(hi, a) * Math.max(0, 1 - Math.pow(r / (R * lumpOf(hi, a + 1.3)), 1.7)); }
+  const t = Math.min(1, r / (R * 0.62)), k = t * t * (3 - 2 * t);   // its lumps belong to its skirts: round the middle it is one rounded top, not a crown of points
+  return H * (0.80 + (lumpOf(hi, a) - 0.80) * k) * Math.max(0, 1 - Math.pow(r / (R * lumpOf(hi, a + 1.3)), 1.7)); }
 function counts(L, lite) {
   return { foundation: Math.round(L * 6.5) + 2, builder: Math.round(L * 34) + 6, through: Math.max(2, Math.round(L / 0.9) + 1), cope: Math.ceil(L / 0.115) + 3,
     hearting: Math.round(L * (lite ? 34 : 55)), pinning: Math.round(L * (lite ? 6 : 10)) + 4 };
@@ -95,7 +96,9 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     // a stone the suit has hold of, or that you are pointing at, is rimmed with the beam's light
     f = f.replace('totalEmissiveRadiance += vec3(1.0, 0.8, 0.4) * uHighlight * 0.04;', 'totalEmissiveRadiance += vec3(0.2, 0.85, 1.0) * uHighlight * (0.03 + 0.4 * pow(clamp(1.0 - abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 2.0));');
     sh.fragmentShader = f; patchFrag(sh);
-    if (mat.userData.merged) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aObj;').replace('vObjPos = position;', 'vObjPos = aObj;');
+    if (mat.userData.merged) {   // aObj: where on its own stone a point is, and how much of the sky it sees past its neighbours
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aObj; varying float vShut;').replace('vObjPos = position;', 'vObjPos = aObj.xyz; vShut = aObj.w;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShut;').replace('#include <roughnessmap_fragment>', 'diffuseColor.rgb *= vShut;\n#include <roughnessmap_fragment>'); }
   };
   const stints = makeStints();
   let A = null;                                          // active: { s, group, inv, physics, spec, guides, stones[], type, seedNext, queue[], notes }
@@ -166,17 +169,33 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   }
   drawMarkers();
 
-  // ---------------------------------------------------------------- built stints: one fixed mesh each, in two levels of detail
+  // ---------------------------------------------------------------- built stints: one fixed mesh each, in three levels of detail
   const built = new Map();                              // id -> { group, far, near, job }
   const jobs = [];                                      // geometry to build, a little each frame
   // vertices per stone are 10 (d + 1)^2 + 2. Far: a whole built wall is about 0.7 million vertices. Near: the dozen stints around you.
   const DETAIL = { far: { foundation: 2, builder: 1, through: 2, cope: 1, hearting: 0, pinning: 0 }, near: lite ? { foundation: 4, builder: 3, through: 3, cope: 3, hearting: 0, pinning: 0 } : { foundation: 6, builder: 5, through: 5, cope: 5, hearting: 1, pinning: 1 } };
-  const NEAR = lite ? 12 : 18;
+  DETAIL.close = { foundation: 9, builder: 7, through: 8, cope: 8, hearting: 1, pinning: 1 };   // the stint or two you are standing at
+  const NEAR = lite ? 12 : 18, CLOSE = lite ? 0 : 6;
   DETAIL.heap = lite ? { foundation: 2, builder: 1, through: 2, cope: 1, hearting: 0, pinning: 0 } : { foundation: 3, builder: 2, through: 3, cope: 2, hearting: 1, pinning: 0 };
   function frameOf(s) { const g = new THREE.Group(); g.position.set(s.x, s.y || 0, s.z); g.rotation.y = s.yaw; g.updateMatrixWorld(true); return g; }
   function queueBuilt(s, rec, level, type, list) {
     const parts = new Map(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3(); let i = 0;
     const ranges = level === 'heap' ? (rec.ranges = new Array(list.length)) : null, skip = level === 'heap' ? (rec.taken || new Set()) : null, vcount = new Map();
+    // Joints go dark: each point of each stone is asked how near it is to the stones round it (each taken for a rounded box in its own frame).
+    const boxes = [], cells = new Map(), CELL = 0.32, FELT = 0.055, c = new THREE.Vector3(), key3 = (a, b, d) => (a + 512) * 1048576 + (b + 512) * 1024 + (d + 512); let shaded = 0;
+    const boxOf = g => { g.computeBoundingBox(); const b = g.boundingBox; g.boundingBox = null; return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]; };
+    function noteBox(g, b) {
+      const h = [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2]; c.set((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2).applyMatrix4(m);
+      const w = boxOf(g), B = { x: c.x, y: c.y, z: c.z, qx: -q.x, qy: -q.y, qz: -q.z, qw: q.w, h, k: Math.cbrt(h[0] * h[1] * h[2]), r: Math.hypot(...h) + FELT, w, P: g.attributes.position, N: g.attributes.normal, O: g.attributes.aObj }, n = boxes.push(B) - 1;
+      for (let a = Math.floor((w[0] - FELT) / CELL); a <= Math.floor((w[3] + FELT) / CELL); a++) for (let e = Math.floor((w[1] - FELT) / CELL); e <= Math.floor((w[4] + FELT) / CELL); e++) for (let d = Math.floor((w[2] - FELT) / CELL); d <= Math.floor((w[5] + FELT) / CELL); d++) { const k = key3(a, e, d); let L = cells.get(k); if (!L) cells.set(k, L = []); L.push(n); }
+    }
+    function shadeBox(n) { const B = boxes[n], P = B.P.array, N = B.N.array, O = B.O.array;
+      for (let v = 0; v < B.P.count; v++) { const x = P[v * 3] + N[v * 3] * 0.02, y = P[v * 3 + 1] + N[v * 3 + 1] * 0.02, z = P[v * 3 + 2] + N[v * 3 + 2] * 0.02, L = cells.get(key3(Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL))); let o = 0;
+        if (L) for (const j of L) { if (j === n) continue; const J = boxes[j], dx = x - J.x, dy = y - J.y, dz = z - J.z; if (dx * dx + dy * dy + dz * dz > J.r * J.r) continue;
+          const tx = 2 * (J.qy * dz - J.qz * dy), ty = 2 * (J.qz * dx - J.qx * dz), tz = 2 * (J.qx * dy - J.qy * dx), a = Math.abs(dx + J.qw * tx + J.qy * tz - J.qz * ty) / J.h[0], b = Math.abs(dy + J.qw * ty + J.qz * tx - J.qx * tz) / J.h[1], e = Math.abs(dz + J.qw * tz + J.qx * ty - J.qy * tx) / J.h[2];
+          const d = (Math.cbrt(a * a * a + b * b * b + e * e * e) - 1) * J.k; if (d < FELT) { const t = 1 - Math.max(0, d) / FELT; o += t * t; if (o > 1.4) break; } }
+        let w = 1 - 0.84 * Math.min(1, o * 0.74); if (s) { const t = Math.min(1, Math.max(0, y / 0.11)); w *= 0.5 + 0.5 * t * t * (3 - 2 * t); }   // (and where it goes into the grass)
+        O[v * 4 + 3] = w; } }
     jobs.push({ s, level, step() {
       if (rec.dead) { for (const L of parts.values()) L.forEach(g => g.dispose()); return true; }
       const t0 = performance.now();
@@ -184,13 +203,15 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
         const e = list[i++], cls = CLS[e[0]], d = DETAIL[level][cls]; if (!d && !(e[9] && e[9].j)) continue;
         const g = geomOf(e, type, d); if (!g) continue;
         const key = e[9] && e[9].j ? 'junk' : srcType(e, type);
-        if (key !== 'junk') g.setAttribute('aObj', g.attributes.position.clone());
-        g.applyMatrix4(m.compose(p.set(e[2], e[3], e[4]), q.set(e[5], e[6], e[7], e[8]), one));
+        const own = key !== 'junk' && boxOf(g); if (own) { const P = g.attributes.position.array, O = new Float32Array(P.length / 3 * 4); for (let v = 0; v < P.length / 3; v++) { O[v * 4] = P[v * 3]; O[v * 4 + 1] = P[v * 3 + 1]; O[v * 4 + 2] = P[v * 3 + 2]; O[v * 4 + 3] = 1; } g.setAttribute('aObj', new THREE.BufferAttribute(O, 4)); }
+        g.applyMatrix4(m.compose(p.set(e[2], e[3], e[4]), q.set(e[5], e[6], e[7], e[8]), one)); if (own && !(skip && skip.has(i - 1))) { noteBox(g, own); boxes[boxes.length - 1].cls = e[0]; }
         let L = parts.get(key); if (!L) parts.set(key, L = []);
         if (ranges) { const v0 = vcount.get(key) || 0; ranges[i - 1] = [v0, g.attributes.position.count]; vcount.set(key, v0 + g.attributes.position.count); if (skip.has(i - 1)) g.attributes.position.array.fill(0); }
         L.push(g);
       }
-      if (i < list.length) return false;
+      while (shaded < boxes.length && performance.now() - t0 < 5) shadeBox(shaded++);
+      if (i < list.length || shaded < boxes.length) return false;
+      if (s && !s.free && !rec.core) { rec.core = coreOf(s, type, boxes); if (rec.core) rec.group.add(rec.core); }
       const holder = new THREE.Group(); holder.visible = false;
       for (const [key, L] of parts) {
         const geo = mergeGeometries(L, false); L.forEach(g => g.dispose()); if (!geo) continue; geo.computeBoundingSphere();
@@ -201,9 +222,35 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
       return true;
     } });
   }
+  /** The packing inside a stint: small rubble, dark, a hand's breadth in from either face and as high as the stones stand, so that no light shows through the joints. */
+  function coreOf(s, type, boxes) {
+    const NX = Math.round(s.L / 0.09), NY = 7, W = NY * 2 + 2, pos = [], idx = [], tone = [], wob = (a, b, k) => { const v = Math.sin(a * 127.1 + b * 311.7 + k * 74.7 + s.id * 13.7) * 43758.5453; return v - Math.floor(v); }; let any = false;
+    for (let k = 0; k <= NX; k++) { const x = -s.L / 2 + s.L * k / NX; let top = 0;
+      for (const B of boxes) if (B.cls < 3 && Math.abs(B.z) < 0.45) { const mx = (B.w[0] + B.w[3]) / 2, hx = (B.w[3] - B.w[0]) / 2 * 0.8 + 0.03; if (Math.abs(x - mx) < hx) top = Math.max(top, B.w[4] - 0.07); }
+      if (top > 0.05) any = true;
+      for (let j = 0; j < W; j++) { const side = j <= NY ? -1 : 1, t = (j <= NY ? j : W - 1 - j) / NY, y = top * t, half = Math.max(0.03, (BASE + (TOP - BASE) * Math.min(1, y / HEIGHT)) / 2 - 0.15) * (top > 0.05 ? 1 : 0); pos.push(x, y, side * (half + (wob(k, j, 1) - 0.5) * 0.045)); tone.push(0.3 + 0.45 * wob(k, j, 2)); } }
+    if (!any) return null;
+    for (let k = 0; k < NX; k++) for (let j = 0; j < W - 1; j++) { const a = k * W + j, b = a + W; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    for (const [k, f] of [[0, 1], [NX, 0]]) for (let j = 1; j < W - 1; j++) { const o = k * W; f ? idx.push(o, o + j, o + j + 1) : idx.push(o, o + j + 1, o + j); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    const sample = stoneAt(type, 'hearting', 4242 + s.id, 1).geometry.attributes, n = pos.length / 3; for (const [k, w] of [['aColA', 3], ['aColB', 3], ['aStone', 4], ['aFresh', 1]]) { const src = sample[k], arr = new Float32Array(n * w); for (let i = 0; i < n; i++) for (let c = 0; c < w; c++) arr[i * w + c] = src ? src.array[c] * (w === 3 ? tone[i] : 1) : 0; g.setAttribute(k, new THREE.BufferAttribute(arr, w)); }
+    const core = new THREE.Mesh(g, coreMat(type)); core.receiveShadow = true;
+    // where no face stone covers it, small stones are packed in, as a waller would: each open spot gets one, set back a little from the face
+    const near = (x, y, z) => { let m = 9; for (const B of boxes) { const dx = x - B.x, dy = y - B.y, dz = z - B.z; if (B.cls > 3 || dx * dx + dy * dy + dz * dz > B.r * B.r) continue; const tx = 2 * (B.qy * dz - B.qz * dy), ty = 2 * (B.qz * dx - B.qx * dz), tz = 2 * (B.qx * dy - B.qy * dx);
+      m = Math.min(m, (Math.cbrt(Math.abs((dx + B.qw * tx + B.qy * tz - B.qz * ty) / B.h[0]) ** 3 + Math.abs((dy + B.qw * ty + B.qz * tx - B.qx * tz) / B.h[1]) ** 3 + Math.abs((dz + B.qw * tz + B.qx * ty - B.qy * tx) / B.h[2]) ** 3) - 1) * B.k); } return m; };
+    const L = [], r = mulberry(5151 + s.id * 77), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), k3 = new THREE.Vector3(), took = [];
+    for (let i = 0; i < 2600 && L.length < 260; i++) { const x = (r() - 0.5) * s.L, side = r() < 0.5 ? -1 : 1, k = Math.min(NX, Math.max(0, Math.round((x / s.L + 0.5) * NX))), top = pos[(k * W + NY) * 3 + 1], y = 0.03 + r() * (top + 0.02), half = (BASE + (TOP - BASE) * Math.min(1, y / HEIGHT)) / 2; if (top < 0.08) continue;
+      const gap = near(x, y, side * (half - 0.055)); if (gap < 0.012 || took.some(t => t[2] === side && Math.hypot(t[0] - x, t[1] - y) < t[3] + Math.min(0.05, gap) * 0.8)) continue;
+      const g2 = stoneAt(type, 'hearting', 61000 + s.id * 500 + i, lite ? 1 : 2).geometry, size = Math.min(1.5, 0.62 + gap * 12) * (0.85 + 0.3 * r()), P = g2.attributes.position.array, O = new Float32Array(P.length / 3 * 4), sh = 0.42 + 0.3 * r(); took.push([x, y, side, 0.04 * size]);
+      for (let c = 0; c < P.length / 3; c++) { O[c * 4] = P[c * 3]; O[c * 4 + 1] = P[c * 3 + 1]; O[c * 4 + 2] = P[c * 3 + 2]; O[c * 4 + 3] = sh; } g2.setAttribute('aObj', new THREE.BufferAttribute(O, 4));
+      L.push(g2.applyMatrix4(m.compose(v.set(x, y, side * (half - 0.075)), q.setFromEuler(e.set((r() - 0.5) * 1.1, r() * 6.283, (r() - 0.5) * 1.1)), k3.setScalar(size)))); }
+    if (L.length) { const pack = new THREE.Mesh(mergeGeometries(L, false), matOf(type, true)); L.forEach(x => x.dispose()); pack.castShadow = pack.receiveShadow = true; core.add(pack); }
+    return core;
+  }
+  const coreMats = {}, coreMat = type => { if (!coreMats[type]) { coreMats[type] = makeStoneMaterial(type, false); coreMats[type].side = THREE.DoubleSide; } return coreMats[type]; };
   function showBuilt(s, type, list) {
     let rec = built.get(s.id); if (rec) { rec.dead = true; root.remove(rec.group); rec.group.traverse(o => o.geometry && o.geometry.dispose()); }
-    rec = { s, group: frameOf(s), far: null, near: null, type, list, wantNear: false }; root.add(rec.group); built.set(s.id, rec);
+    rec = { s, group: frameOf(s), far: null, near: null, close: null, core: null, type, list, wantNear: false, wantClose: false }; root.add(rec.group); built.set(s.id, rec);
     queueBuilt(s, rec, 'far', type, list);
     if (s.free) { for (const g of s.glue || []) glueBlob(rec.group, new THREE.Vector3(g[2], g[3], g[4])); blockFree(); return; }
     for (let d = -s.L / 2; d <= s.L / 2 + 0.01; d += 0.25) garden.block(s.x + Math.cos(s.yaw) * d, s.z - Math.sin(s.yaw) * d, 0.42);   // a wall you built is a wall you walk round
@@ -250,16 +297,21 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
         if (near(x, z, RAD[ci], f)) continue; mark(x, z, RAD[ci]); put(ci, x, z, spill ? 0.15 : 0.3); } };
       fill(0, area / 0.1 * k, 0.72, false); fill(2, 14 * k, 0.85, false); fill(1, area / 0.04 * k, 0.7, false); fill(3, 10 * k, 0.85, false);
       fill(4, area / 0.02 * k * (lite ? 0.4 : 0.7), 0.9, false); fill(0, 30 * k, 0.9, true); fill(1, 40 * k, 0.9, true);
+      // and more on top, wherever the heap still shows bare between them (last in the list: a saved heap remembers its taken stones by number)
+      for (let t = 0, N = area / 0.012 * k; t < N; t++) { const r = R * 0.98 * Math.sqrt(rng()), a = rng() * 6.2832, x = hx + Math.cos(a) * r, z = hz + Math.sin(a) * r; if (near(x, z, 0.17, 0.60)) continue; mark(x, z, 0.17); put(1, x, z, 0.12); }
       const rec = { group: new THREE.Group(), type: 'newengland', list, meta, hi, taken: new Set(store.heapTaken[hi] || []) }; root.add(rec.group); heaps.push(rec);
       // and the core under them, a little smaller, for what you cannot see
-      const NR = 16, NA = 72, cp = [], ci = [];                                    // the same lumpy mound as the stones lie on, a hand lower
-      for (let k = 0; k <= NR; k++) for (let a = 0; a < NA; a++) { const th = a / NA * 6.2832, r = R * 1.25 * k / NR, x = hx + Math.cos(th) * r, z = hz + Math.sin(th) * r; cp.push(x, heightAt(x, z) + Math.max(-0.05, moundAt(hi, x, z) - 0.2), z); }
+      const NR = lite ? 20 : 46, NA = lite ? 84 : 168, cp = [], ci = [], tone = [];   // the same lumpy mound as the stones lie on, a hand lower, and rubble itself: each lump a stone's end
+      const h2 = (a, b, s) => { const v = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+      const lump = (x, z) => { const S = 0.19, gx = Math.floor(x / S), gz = Math.floor(z / S); let d1 = 9, d2 = 9, id = 0; for (let a = gx - 1; a <= gx + 1; a++) for (let b = gz - 1; b <= gz + 1; b++) { const d = Math.hypot((a + 0.15 + 0.7 * h2(a, b, 1)) * S - x, (b + 0.15 + 0.7 * h2(a, b, 2)) * S - z) / S; if (d < d1) { d2 = d1; d1 = d; id = h2(a, b, 3); } else if (d < d2) d2 = d; }
+        const k = Math.min(1, (d2 - d1) * 1.9); return [Math.sqrt(k) * 0.075 * (0.5 + id), (0.45 + 0.75 * id) * (0.35 + 0.65 * k)]; };
+      for (let k = 0; k <= NR; k++) for (let a = 0; a < NA; a++) { const th = a / NA * 6.2832, r = R * 1.25 * k / NR, x = hx + Math.cos(th) * r, z = hz + Math.sin(th) * r, m = moundAt(hi, x, z), [up, tn] = lump(x, z); cp.push(x, heightAt(x, z) + Math.max(-0.05, m - 0.24) + (m > 0.14 ? up : 0), z); tone.push(tn); }
       for (let k = 0; k < NR; k++) for (let a = 0; a < NA; a++) { const p = k * NA + a, q = k * NA + (a + 1) % NA; ci.push(p, q, p + NA, q, q + NA, p + NA); }   // wound to face up and out
       const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); cg.setIndex(ci); cg.computeVertexNormals();
       { // the core wears the stone's own surface (small rubble and dirt between the stones, not a painted dome), a shade darker
         const sample = stoneAt('newengland', 'hearting', 4242 + hi, 1).geometry.attributes, n = cg.attributes.position.count;
         for (const [k, w, f] of [['aColA', 3, 0.55], ['aColB', 3, 0.55], ['aStone', 4, 1], ['aFresh', 1, 0]]) { const src = sample[k], arr = new Float32Array(n * w);
-          for (let i = 0; i < n; i++) for (let c = 0; c < w; c++) arr[i * w + c] = (src ? src.array[c] : 0) * (k === 'aStone' ? 1 : f); cg.setAttribute(k, new THREE.BufferAttribute(arr, w)); } }
+          for (let i = 0; i < n; i++) for (let c = 0; c < w; c++) arr[i * w + c] = (src ? src.array[c] : 0) * (k === 'aStone' ? 1 : f * 0.62 * tone[i]); cg.setAttribute(k, new THREE.BufferAttribute(arr, w)); } }
       const core = new THREE.Mesh(cg, matOf('newengland', false)); core.castShadow = core.receiveShadow = true; rec.group.add(core);
       queueBuilt(null, rec, 'heap', 'newengland', list); garden.blockRound(hx, hz, R * 0.82);
     });
@@ -1035,7 +1087,9 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     for (const [id, rec] of built) {
       const s = rec.s, d = Math.hypot(s.x - px, s.z - pz), near = d < NEAR;
       if (near && !rec.near && !rec.wantNear) { rec.wantNear = true; queueBuilt(s, rec, 'near', rec.type, rec.list); }
-      if (rec.near) { rec.near.visible = near; if (rec.far) rec.far.visible = !near; } else if (rec.far) rec.far.visible = true;
+      if (d < CLOSE && !rec.close && !rec.wantClose && !s.free) { rec.wantClose = true; queueBuilt(s, rec, 'close', rec.type, rec.list); }
+      if (rec.close && d > CLOSE * 2.2) { rec.group.remove(rec.close); rec.close.traverse(o => o.geometry && o.geometry.dispose()); rec.close = null; rec.wantClose = false; }   // (it is a lot of points to keep for a wall you have left)
+      const at = rec.close && d < CLOSE * 1.15 ? 'close' : rec.near && near ? 'near' : 'far'; for (const k of ['far', 'near', 'close']) if (rec[k]) rec[k].visible = k === at || (k === 'near' && at === 'far' && !rec.far);
     }
     if (!A) {
       const h = idleOn ? pickExt(REACH) : null;

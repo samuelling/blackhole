@@ -16,10 +16,10 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { Glow } from './glow.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SPACE_GLSL, CENTRE, BUBBLE, heightAt } from './field.js';
+import { SPACE_GLSL, NEBULA, CENTRE, BUBBLE, heightAt } from './field.js';
 import { bvToRGB } from './astro.js';
 import { createVoiceFx, playThrough } from './voicefx.js';
 
@@ -76,11 +76,11 @@ export function createFilm(o) {
   const sunL = new THREE.DirectionalLight(0xfff0dc, 3.2), hemi = new THREE.HemisphereLight(0x8fa3c8, 0x2a1c12, 0.35); scene.add(sunL, hemi);
 
   // ---------------------------------------------------------------- deep space: the nebula the game flies toward, the Milky Way, the catalogue's stars, the sun
-  const skyU = { uTime: T, uHead, uNeb: { value: 0 }, uMilky: { value: 1 } };
+  const skyU = { uTime: T, uHead, tNeb: NEBULA, uNeb: { value: 0 }, uMilky: { value: 1 } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: skyU,
     vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform float uTime, uNeb, uMilky; varying vec3 vD;${N2}${SPACE_GLSL}
-      void main(){ vec3 d = normalize(vD); vec3 c = spaceAt(d, uTime) * uNeb * 2.4;
+      void main(){ vec3 d = normalize(vD); vec3 c = spaceAt(d, uTime) * uNeb * 0.95;
         vec3 gn = normalize(vec3(0.45, 0.8, 0.4)); float b = exp(-pow(dot(d, gn) * 4.2, 2.0)), m = sfbm(d * 6.0 + 3.0), dk = smoothstep(0.35, 0.6, sfbm(d * 11.0 + 8.0));
         c += mix(vec3(0.5, 0.56, 0.8), vec3(0.85, 0.7, 0.55), m) * b * (0.2 + 0.8 * m) * m * (1.0 - 0.6 * dk * b) * 0.035 * uMilky;
         gl_FragColor = vec4(c, 1.0); }` }));
@@ -342,7 +342,7 @@ export function createFilm(o) {
         col += (h21(vUv * vec2(1171.0, 913.0) + fract(uTime * 7.13) * 31.0) - 0.5) * 0.045 * uAmt * (1.0 - 0.6 * l);   // grain, mostly in the dark
         gl_FragColor = vec4(max(col, 0.0), 1.0); }` };
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
-  composer.addPass(new RenderPass(scene, cam)); const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.6, 0.82); composer.addPass(bloom);
+  composer.addPass(new RenderPass(scene, cam)); const bloom = new Glow(0.85, 0.6, 0.82); composer.addPass(bloom);
   composer.addPass(new OutputPass()); const grade = new ShaderPass(gradeShader); composer.addPass(grade);
   /** The same grade, for the game's composer to end on while a game shot is up. */
   const gameGrade = new ShaderPass(gradeShader); gameGrade.enabled = false;
@@ -530,7 +530,7 @@ export function createFilm(o) {
     // the sun in the lens: where it is on the screen, and how much of it is clear of the Earth
     _a.copy(sunS.position).project(cam); grade.uniforms.uSun.value.set(_a.x * 0.5 + 0.5, _a.y * 0.5 + 0.5, _a.z < 1 && Math.abs(_a.x) < 1.6 && Math.abs(_a.y) < 1.6 ? sunVis : 0); sunS.material.opacity = sunVis; if (sunVis < 0.001) sunS.visible = false;
     grade.uniforms.uAspect.value = asp; grade.uniforms.uAmt.value = 1;
-    const pr = renderer.getPixelRatio(); if (cw !== innerWidth || ch !== innerHeight || cpr !== pr) { cw = innerWidth; ch = innerHeight; cpr = pr; composer.setPixelRatio(pr); composer.setSize(cw, ch); bloom.resolution.set(cw / 2, ch / 2); }
+    const pr = renderer.getPixelRatio(); if (cw !== innerWidth || ch !== innerHeight || cpr !== pr) { cw = innerWidth; ch = innerHeight; cpr = pr; composer.setPixelRatio(pr); composer.setSize(cw, ch); }
     composer.render(dt); return true;
   }
   return {

@@ -129,33 +129,14 @@ save('card_yew', *cv.out((768, 768)))
 cv = Canvas(1024, 1024); tw = [colour('LeafSet002', i, mul=(0.7, 0.86, 0.6), sat=0.95) for i in (0, 1, 3, 4, 5)]
 for k, (ang, ln) in enumerate([(-62, 520), (58, 540), (-34, 700), (30, 720), (-6, 860), (12, 600), (-48, 380)]): cv.place(tw[k % 5], 512, 1016, ang, ln, shade=0.85 + 0.25 * rs.rand())
 save('card_box', *cv.out((640, 640)))
-# small-leaved lime: a drooping branchlet of heart-shaped leaves
-cv = Canvas(1024, 1024); lime = [colour('LeafSet004', i, mul=(0.92, 1.0, 0.8)) for i in (0, 1, 2, 5)]
-def twig(bx, by, ang, L, n, leafL):   # a bough is five leafy twigs fanned from one stalk: about half the card is leaf
-    a = np.radians(ang); dx, dy = np.sin(a), -np.cos(a)
-    pts = [(bx + dx * L * t + 36 * np.sin(t * 3 + ang) * t, by + dy * L * t + 34 * t * t) for t in np.linspace(0, 1, n + 1)]
-    cv.stem(pts, 7, (0.3, 0.25, 0.18))
-    for i in range(1, n + 1):
-        x, y = pts[i]; sd = 1 if i % 2 else -1
-        cv.place(lime[(i + int(abs(ang))) % 4], x, y, ang + sd * (56 + rs.rand() * 30) + rs.randn() * 6, leafL * (1 - 0.22 * i / n) + rs.rand() * 26, shade=0.74 + 0.34 * rs.rand())
-    cv.place(lime[0], pts[-1][0], pts[-1][1], ang + rs.randn() * 10, leafL * 0.85)
-twig(512, 1012, -52, 600, 7, 190); twig(512, 1012, 50, 620, 7, 190); twig(512, 930, -24, 740, 9, 196); twig(512, 910, 26, 760, 9, 196); twig(512, 1012, 0, 960, 12, 205)
-save('card_lime', *cv.out((1024, 1024)))
 # ground cover: a low rosette of cranesbill and small leaves, seen from above
 cv = Canvas(1024, 1024); gp = colour('LeafSet025', 5, mul=(0.85, 0.95, 0.75)); gs = colour('LeafSet001', 1, mul=(0.9, 1.0, 0.8))
 for k in range(9):
     ang = k * 40 + rs.rand() * 20; d = 150 + rs.rand() * 120; x, y = 512 + np.sin(np.radians(ang)) * d, 512 - np.cos(np.radians(ang)) * d
     cv.place(gp if k % 3 else gs, x, y + 150, ang * 0.2 + rs.randn() * 20, 300 + rs.rand() * 90, shade=0.75 + 0.3 * rs.rand())
 save('card_cover', *cv.out((512, 512)))
-# ivy: a trailing stem for the walls
-cv = Canvas(1024, 1024); ivy = [colour('LeafSet017', i, mul=(0.62, 0.8, 0.62)) for i in (0, 2, 3, 5)]
-pts = [(512 + 170 * np.sin(t * 5.0), 1010 - 960 * t) for t in np.linspace(0, 1, 14)]; cv.stem(pts, 8, (0.28, 0.22, 0.16))
-for i in range(1, 14):
-    x, y = pts[i]; sd = 1 if i % 2 else -1; cv.place(ivy[i % 4], x, y, sd * (70 + rs.rand() * 40), 250 + rs.rand() * 110, shade=0.8 + 0.3 * rs.rand())
-save('card_ivy', *cv.out((768, 768)))
-
 # ------------------------------------------------------------------ PolyHaven PBR sets → webp
-for t in ['gravel_floor', 'sparse_grass', 'yellow_flower_mulch', 'cobblestone_square', 'castle_brick_02_red', 'white_plaster_02', 'bark_brown_02']:
+for t in ['castle_brick_02_red']:   # (the ground, stone and bark have tools of their own: build_ground.py, build_bark.py)
     for m in ['diff', 'nor', 'arm']:
         im = Image.open(f'{SRC}/ph/{t}_{m}.jpg').convert('RGB'); im.save(f'{OUT}/tex/{t}_{m}.webp', quality=84 if m != 'nor' else 88, method=6)
 Image.open(f'{SRC}/ph/waternormals.jpg').convert('RGB').resize((512, 512), Image.LANCZOS).save(f'{OUT}/tex/waternormals.webp', quality=88, method=6)

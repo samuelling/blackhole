@@ -78,7 +78,7 @@ export function createPlantModels(o) {
     let changed = false; counts.near = counts.far = 0;
     for (let i = 0; i < NP; i++) {
       const S = SP[PT.k[i]]; let tier = -1;
-      if (S && enabled && !PT.gone[i]) { const dx = PT.x[i] - cx, dz = PT.z[i] - cz, d = Math.hypot(dx, dz);
+      if (S && enabled && !PT.gone[i] && !PT.bare.has(i)) { const dx = PT.x[i] - cx, dz = PT.z[i] - cz, d = Math.hypot(dx, dz);
         const c = dx * fx + dz * fz; if (d < 2.5 || (d < NEAR ? c > -0.2 * d : c > 0.45 * d)) tier = d < NEAR ? 0 : d < FAR ? 1 : -1; }   // near: 100 degrees either side of your gaze (all round, close by); further: 63
       if (S) { const w = flagsFor(PT.k[i]) + (tier >= 0 ? FLAG : 0); if (pa[i * 4 + 3] !== w) { pa[i * 4 + 3] = w; changed = true; } }   // (written every time: setting a plant out rewrites its row)
       if (tier < 0) continue;
@@ -120,6 +120,8 @@ export function createPlantModels(o) {
       let da = Math.abs(a - lastA); if (da > Math.PI) da = 2 * Math.PI - da;
       if (Math.hypot(cx - lastX, cz - lastZ) > 1 || da > 0.35 || PT.k.length !== lastN) { lastX = cx; lastZ = cz; lastA = a; lastN = PT.k.length; refresh(cx, cz, fwd.x / fl, fwd.z / fl); } },
     setEnabled(v) { enabled = !!v; lastX = 1e9; },
+    /** Leave the models out of one drawing of the scene (a mirror's, a probe's), and put them back. */
+    show(v) { for (const k of keys) for (const im of SP[k].meshes) im.visible = v && im.count > 0; },
     /** Something about the plants has changed (one dug up, one set out): choose again next frame. */
     touch() { lastX = 1e9; },
     get enabled() { return enabled; },

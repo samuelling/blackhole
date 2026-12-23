@@ -23,6 +23,7 @@
 // Keys: Q picks up the gun you're looking at (swapping for the one you hold), or draws / puts away your own; Shift+Q puts it down.
 // Click fires (held, for the automatics), right button aims, R reloads. For now there are also crates of guns about the garden (the whole arsenal just
 // inside the gate, a kind each elsewhere): Q at one takes a gun (the next one each time, the one you held going back in). Touch and the controller have their own buttons.
+import { crateModel } from './crate.js';
 import * as THREE from 'three';
 import { WEAPONS, weaponProp } from './betamax/arsenal.js';
 import { reloadDuration, evalReload, pathPoint } from './betamax/weapons.js';
@@ -70,14 +71,8 @@ export function createArms(o) {
   for (const c of (o.crateSpots ? o.crateSpots() : o.crateSpot ? [o.crateSpot()] : [])) {
     const order = (c.guns || ['m1014', 'm7', 'x95', 'hk416', 'mp7', 'csass', 'm250', 'ng7', 'm18', 'g17']).filter(okW); if (!order.length) continue;
     const g = new THREE.Group(), gy = o.heightAt(c.x, c.z);
-    const wood = new THREE.MeshStandardMaterial({ color: c.color || 0x7a5a36, roughness: 0.85 }), dark = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.9 });
-    const W = 1.25, D = 0.62, H = 0.42, t = 0.025;
-    const plank = (w, h, d, x, y, z, m = wood) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; g.add(b); };
-    plank(W, t, D, 0, t / 2 + 0.04, 0, dark);                                                                    // floor
-    for (const s of [-1, 1]) { plank(W, H, t, 0, H / 2 + 0.04, s * (D / 2 - t / 2)); plank(t, H, D - 2 * t, s * (W / 2 - t / 2), H / 2 + 0.04, 0); }
-    for (const s of [-1, 1]) for (const k of [-1, 1]) plank(0.06, H + 0.02, 0.06, s * (W / 2 - 0.03), H / 2 + 0.05, k * (D / 2 - 0.03), dark);   // corner posts
-    for (const s of [-1, 1]) plank(0.07, 0.04, D + 0.02, s * 0.32, 0.02, 0, dark);                                // skids
-    plank(W + 0.02, 0.06, 0.035, 0, H * 0.55, -(D / 2 + 0.005), dark); plank(W + 0.02, 0.06, 0.035, 0, H * 0.55, D / 2 + 0.005, dark);   // bands
+    const W = 1.25, D = 0.62, H = 0.42, std = o.std || (p => new THREE.MeshStandardMaterial(p));
+    g.add(crateModel({ std, wood: o.oak, color: c.color, name: c.stencil || 'arms', W, D, H }));
     // a few of its guns showing over the rim
     [[-0.12, 0.12, 0.1], [0.06, -0.1, -0.2], [0.2, 0.1, 0.15], [-0.3, -0.12, -0.2]].slice(0, Math.min(4, order.length)).forEach(([x, z, r], i) => {
       const m = weaponProp(order[i]); m.rotation.set(0.35 * (i % 2 ? 1 : -1), Math.PI / 2 + r, Math.PI / 2); m.position.set(x, H - 0.06 + i * 0.015, z); g.add(m); });
