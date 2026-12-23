@@ -117,7 +117,7 @@ export function createGround({ scene, U, P, TX, MASKUV, OWNM, lite, grassScale }
 ${bank ? 'varying float vBank;' : ''}
 uniform sampler2D uGroundMask, uGroundMask2, uOwnMask, tTC, tTN, tSC, tSN, tLC, tLN, tCC, tCN, tPC; uniform vec4 uMeadow[2]; uniform vec3 uSeasonTint;
 ${FIELD_GLSL}${LAWN_GLSL}${PAVING_GLSL}
-uniform float uRainNow; ${bank ? '' : 'uniform samplerCube uAround;'}
+uniform float uRainNow; ${bank ? '' : 'uniform samplerCube uAround; uniform float uAroundOn;'}
 vec3 nrmOf(vec3 t){ vec2 a = t.xy * 2.0 - 1.0; return vec3(a, sqrt(max(0.05, 1.0 - dot(a, a)))); }`)
         .replace('#include <map_fragment>', `
 vec2 gq = vWPos.xz; ${MASKUV}
@@ -179,7 +179,7 @@ float pud = 0.0; ${bank ? '' : `if (uRainWet > 0.3) { float hol = vnoise(gq * 0.
   normal = normalize(mix(normal, normalize((viewMatrix * vec4(rn.x * near, 1.0, rn.y * near, 0.0)).xyz), pud)); diffuseColor.rgb *= mix(1.0, 0.40, pud); roughnessFactor = mix(roughnessFactor, 0.05, pud); }
 #include <lights_physical_fragment>`)
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-${bank ? '' : 'if (pud > 0.001) { vec3 rw = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix); rw.y = max(rw.y, 0.01); radiance = mix(radiance, textureLod(uAround, normalize(vWPos - cameraPosition + rw * 16.0), 0.0).rgb * 1.25, pud); }   // what stands round about, as if it were all some sixteen metres off'}`)
+${bank ? '' : 'if (pud > 0.001) { vec3 rw = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix); rw.y = max(rw.y, 0.01); vec3 rl = uAroundOn > 0.5 ? textureLod(uAround, normalize(vWPos - cameraPosition + rw * 16.0), 0.0).rgb * 1.25 : radiance * mix(vec3(0.25, 0.28, 0.20), vec3(1.8), smoothstep(0.04, 0.30, rw.y)); radiance = mix(radiance, rl, pud); }   // what stands round about, as if it were all some sixteen metres off'}`)
         .replace('#include <normal_fragment_maps>', bank ? '{ vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix); normal = normalize((viewMatrix * vec4(normalize(fn * 1.1 + vec3(gN.x, 0.0, gN.y) * 0.9), 0.0)).xyz); }' : '{ vec3 fn = fieldN(gq); normal = normalize((viewMatrix * vec4(normalize(vec3(gN.x, gN.z + 0.12, gN.y) + vec3(fn.x, 0.0, fn.z) * 1.12), 0.0)).xyz); }');
     },
   });

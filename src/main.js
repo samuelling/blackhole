@@ -121,7 +121,7 @@ const U = {
   uCloud: { value: 0.35 }, uLimit: { value: 5.5 }, uMoonDir: { value: new THREE.Vector3(0, 0.5, -0.8) }, uGalN: { value: new THREE.Vector3(0, 1, 0) }, uGalC: { value: new THREE.Vector3(0, 0, 1) }, uFlashPos: { value: new THREE.Vector3(0, -100, 0) }, uFlashCol: { value: new THREE.Vector3() },
   uGT: { value: 2.6 }, uPlayerF: { value: 1 }, uSeasonTint: { value: new THREE.Vector3(1, 1, 1) },
   uSnowCover: { value: 0 }, uRainWet: { value: 0 }, uRainNow: { value: 0 }, uOver: { value: 0 },
-  uAround: { value: null },   // the garden all round you, small: what a puddle shows
+  uAround: { value: null }, uAroundOn: { value: 0 },   // the garden all round you, small: what a puddle shows (and whether there is one)
   uOut: { value: 0 },   // 0 inside the bubble, 1 in the space view
   uNebG: { value: 1 },   // how brightly the nebula shows (by day the air outshines most of it)
   uHead: { value: new THREE.Vector3(-0.187, 0.438, -0.879).normalize() },   // where the bubble is travelling: the nebula lies that way   // weather: snow lying, wet from rain, overcast
@@ -809,7 +809,7 @@ function deflectionLUT(N = 512) {
 const cubeRT = new THREE.WebGLCubeRenderTarget(LITE ? 256 : 384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 const cubeCam = new THREE.CubeCamera(0.3, 600, cubeRT); let cubeFace = 0, cubeHave = 0, cubeTick = 0, cubeHurry = 0;
 function probe(cam, target, face) {   // one face (or, with none named, all six) of the view from somewhere, small: no grass, and not you
-  const px0 = U.uPx.value, ed0 = U.uEdge.value, up = body && body.root.visible; U.uPx.value = 192; U.uEdge.value = 0.5; U.uAround.value = null; garden.grass.visible = false; if (up) body.root.visible = false; if (garden.plantModels) garden.plantModels.show(false);
+  const px0 = U.uPx.value, ed0 = U.uEdge.value, up = body && body.root.visible; U.uPx.value = 192; U.uEdge.value = 0.5; U.uAround.value = null; U.uAroundOn.value = 0; garden.grass.visible = false; if (up) body.root.visible = false; if (garden.plantModels) garden.plantModels.show(false);
   if (cam.coordinateSystem !== renderer.coordinateSystem) { cam.coordinateSystem = renderer.coordinateSystem; cam.updateCoordinateSystem(); }   // aims the six cameras
   cam.updateMatrixWorld(true);
   if (face == null) cam.update(renderer, scene); else { renderer.setRenderTarget(target, face); renderer.render(scene, cam.children[face]); renderer.setRenderTarget(null); }
@@ -2175,7 +2175,7 @@ function frame(once) {
   { let k = 1.6 * junk.throat / Math.max(junk.hole.distanceTo(camera.position), 1);
     for (const v of voidSlots) if (v) k = Math.max(k, v.R / Math.max(v.pos.distanceTo(camera.position), 0.4) * (v.wake > 0.08 ? 2 : 1));
     glass.update(camera.position, probe, U.uOut.value); renderEnv(k);
-    lensMat.uniforms.tEnv.value = G.env || !glass.rt ? cubeRT.texture : glass.rt.texture; lensMat.uniforms.uEnvOn.value = (G.env ? cubeHave >= 6 : glass.ready) ? 1 : 0; U.uAround.value = lensMat.uniforms.uEnvOn.value ? lensMat.uniforms.tEnv.value : null; }   // (a plainer machine borrows the view the glass globes keep)
+    lensMat.uniforms.tEnv.value = G.env || !glass.rt ? cubeRT.texture : glass.rt.texture; lensMat.uniforms.uEnvOn.value = (G.env ? cubeHave >= 6 : glass.ready) ? 1 : 0; U.uAroundOn.value = lensMat.uniforms.uEnvOn.value; U.uAround.value = U.uAroundOn.value ? lensMat.uniforms.tEnv.value : null; }   // (a plainer machine borrows the view the glass globes keep)
   renderer.shadowMap.needsUpdate = true; precip.group.visible = U.uOut.value < 0.05;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   renderAO(); renderFar();

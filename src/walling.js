@@ -174,7 +174,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   const jobs = [];                                      // geometry to build, a little each frame
   // vertices per stone are 10 (d + 1)^2 + 2. Far: a whole built wall is about 0.7 million vertices. Near: the dozen stints around you.
   const DETAIL = { far: { foundation: 2, builder: 1, through: 2, cope: 1, hearting: 0, pinning: 0 }, near: lite ? { foundation: 4, builder: 3, through: 3, cope: 3, hearting: 0, pinning: 0 } : { foundation: 6, builder: 5, through: 5, cope: 5, hearting: 1, pinning: 1 } };
-  DETAIL.close = { foundation: 11, builder: 9, through: 10, cope: 10, hearting: 2, pinning: 2 };   // the stint or two you are standing at
+  DETAIL.close = { foundation: 9, builder: 7, through: 8, cope: 8, hearting: 1, pinning: 1 };   // the stint or two you are standing at
   const NEAR = lite ? 12 : 18, CLOSE = lite ? 0 : 6;
   DETAIL.heap = lite ? { foundation: 2, builder: 1, through: 2, cope: 1, hearting: 0, pinning: 0 } : { foundation: 3, builder: 2, through: 3, cope: 2, hearting: 1, pinning: 0 };
   function frameOf(s) { const g = new THREE.Group(); g.position.set(s.x, s.y || 0, s.z); g.rotation.y = s.yaw; g.updateMatrixWorld(true); return g; }
