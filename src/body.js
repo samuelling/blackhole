@@ -125,6 +125,22 @@ export function createBody({ model, U, COMMON }) {
   // The rig: one group per part, parent to child, always the same. What hangs on it (the suit) can be changed: wear(model).
   const B = {}, joint = {}; for (const n in PARENT) { B[n] = new THREE.Group(); B[n].name = n; } for (const n in PARENT) (PARENT[n] ? B[PARENT[n]] : root).add(B[n]);
   const rest = {}, hipRest = { L: new THREE.Vector3(), R: new THREE.Vector3() }, armLen = { u: 0.29, l: 0.26 }; let L1 = 0.42, L2 = 0.39, ANKLE = 0.11, hands = null, wearing = 'astro', wanted = 'astro', neck = 1;
+  /** The torso in two: [the suit, false], and [what your own eyes must not see, true]: an aerial standing up from the pack (a separate, thin
+   *  piece that rises clear of the collar); any separate piece that sits wholly inside the helmet (some suits keep their visor's frame and the
+   *  neck rings here, not on the head); and whatever is right about the eye, or is the helmet's own shell left on this part. (Shoulders and hatches rise past some collars, and stay.)
+   *  neckY: the neck's height in the torso's frame; eye: the eye's place there. The vertices are shared. */
+  function ownSight(geo, neckY, eye) {
+    const C = geo.userData; if (C.parts) return C.parts; const P = geo.attributes.position, I = geo.index, n = I ? I.count : P.count, at = k => I ? I.getX(k) : k;
+    const id = new Map(), of = [], up = []; const find = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };   // corners in the same place are one; triangles that share one are one piece
+    for (let v = 0; v < P.count; v++) { const k = [P.getX(v), P.getY(v), P.getZ(v)].map(x => Math.round(x * 5000)).join(); let q = id.get(k); if (q == null) { q = up.length; up.push(q); id.set(k, q); } of.push(q); }
+    for (let k = 0; k < n; k += 3) { const a = find(of[at(k)]); up[find(of[at(k + 1)])] = a; up[find(of[at(k + 2)])] = find(a); }
+    const box = new Map(); for (let k = 0; k < n; k++) { const v = at(k), r = find(of[v]), x = P.getX(v), y = P.getY(v), z = P.getZ(v); let b = box.get(r); if (!b) box.set(r, b = [x, x, y, z, z, y]); b[5] = Math.min(b[5], y); b[0] = Math.min(b[0], x); b[1] = Math.max(b[1], x); b[2] = Math.max(b[2], y); b[3] = Math.min(b[3], z); b[4] = Math.max(b[4], z); }
+    const away = r => { const b = box.get(r); return (b[2] > neckY + 0.12 && b[1] - b[0] < 0.06 && b[4] - b[3] < 0.06) || (b[5] > neckY + 0.01 && Math.max(-b[0], b[1]) < 0.22 && b[3] > -0.18); },
+      near = v => Math.hypot(P.getX(v) - eye.x, P.getY(v) - eye.y, P.getZ(v) - eye.z) < 0.15, shell = v => P.getY(v) > neckY + 0.05 && Math.abs(P.getX(v)) < 0.21 && Math.abs(P.getZ(v)) < 0.16, lo = [], hi = [];
+    for (let k = 0; k < n; k += 3) (away(find(of[at(k)])) || near(at(k)) || near(at(k + 1)) || near(at(k + 2)) || (shell(at(k)) && shell(at(k + 1)) && shell(at(k + 2))) ? hi : lo).push(at(k), at(k + 1), at(k + 2));
+    if (!hi.length) return C.parts = [[geo, false]];
+    return C.parts = [[lo, false], [hi, true]].map(([ix, own2]) => { const G = new THREE.BufferGeometry(); for (const a in geo.attributes) G.setAttribute(a, geo.attributes[a]); G.setIndex(ix); G.userData.shared = true; return [G, own2]; });
+  }
   /** Put a suit on the rig: a model of fifteen meshes named for their parts, each with its origin at its joint, standing at rest. */
   function wear(m, id) {
     m.updateMatrixWorld(true);
@@ -137,8 +153,11 @@ export function createBody({ model, U, COMMON }) {
       const n = o.name, p = PARENT[n], g = B[n], isHead = n === 'head';
       g.position.copy(joint[n]); if (p) g.position.sub(joint[p]); g.quaternion.identity();
       const geo = o.geometry; geo.userData.shared = true;                 // the model's own geometry belongs to everyone wearing this suit
-      const mm = new THREE.Mesh(geo, isHead ? headMat : mat); mm.castShadow = true; mm.receiveShadow = true; mm.userData.skin = true; g.add(mm);
-      const im = new THREE.Mesh(hullOf(geo), isHead ? headInk : ink); im.userData.skin = true; g.add(im);
+      // (a pack's aerial, and the helmet's rim, are out of your own sight, as the head is: a slouch can bring it to your eye)
+      for (const [G, own2] of isHead ? [[geo, true]] : n === 'torso' ? ownSight(geo, joint.head.y - joint.torso.y, EYE.clone().sub(joint.torso)) : [[geo, false]]) {
+        const mm = new THREE.Mesh(G, own2 ? headMat : mat); mm.castShadow = true; mm.receiveShadow = true; mm.userData.skin = true; mm.userData.unseen = own2; g.add(mm);
+        const im = new THREE.Mesh(hullOf(G), own2 ? headInk : ink); im.userData.skin = true; im.userData.unseen = own2; g.add(im);
+      }
     }
     for (const n in B) rest[n] = B[n].position.clone();
     { // the collar, closed: your own head is never drawn for you, and looking down there was a hole where it joins. A seal sits in the neck
@@ -659,7 +678,7 @@ export function createBody({ model, U, COMMON }) {
     else B.head.rotation.set((-s.pitch * 0.55 - tor.rotation.x * 0.5) * neck, 0, 0);
     // You are where your head is. A lean, a stoop or a run carries the neck away from where it stands at rest, and looking down you would
     // see the collar slide out from under you; so the body is hung from its neck: the same amount is taken back off the whole of it.
-    // (Up to a point: a deep bow still bows away from you.)
+    // (Up to a point: a deep bow still bows away from you. Just standing, there are slouches in the recordings that carry the neck 38 cm.)
     // And you face the way your chest does: a recorded way of standing has the chest turned off to one side of the hips, which from
     // inside is your own chest sitting askew under your gaze. What stays of that turn (slowly followed, so the feet do not swivel) is taken out.
     if (capOn) { hp.set(0, 0, 1).applyQuaternion(tor.quaternion).applyQuaternion(pel.quaternion); const yc = Math.atan2(hp.x, hp.z) * (1 - move) * (1 - Math.max(0, cap.emote.w)); capYaw += (yc - capYaw) * Math.min(1, dt * 0.9); }
@@ -667,7 +686,7 @@ export function createBody({ model, U, COMMON }) {
     root.rotation.y -= 0.85 * capYaw;
     hp.copy(rest.head).applyQuaternion(tor.quaternion).add(tor.position).applyQuaternion(pel.quaternion).add(pel.position);
     hp.x -= rest.pelvis.x + rest.torso.x + rest.head.x; hp.z -= rest.pelvis.z + rest.torso.z + rest.head.z; hp.y = 0;
-    const hl = hp.length(), HL = 0.24; if (hl > HL) hp.multiplyScalar(HL / hl);
+    const hl = hp.length(), HL = 0.24 + 0.2 * (1 - move) * (1 - Math.max(0, cap.emote.w)); if (hl > HL) hp.multiplyScalar(HL / hl);
     hp.applyAxisAngle(UPY, root.rotation.y); root.position.x -= hp.x; root.position.z -= hp.z;
     // up a tree with something in your hand (a sextant): the climb first (one hand stays on the bark), then the hold
     const gunNow = gunSpec && armed > 0.002 && work < 0.98, gunW = gunNow ? armed * armed * (3 - 2 * armed) * (1 - work) : 0;
