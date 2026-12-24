@@ -452,8 +452,8 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     if (s.free) U.uWork.value.set(s.x, s.z, Math.cos(s.yaw), Math.sin(s.yaw)); else U.uWork.value.set(s.x, s.z, Math.cos(s.yaw), Math.sin(s.yaw));
     A.total = Math.max(1, A.queue.length); s.state = 'active'; drawMarkers(); blockFree(); onChange();
     netSend({ b: 'open', s: s.id, site: siteInfo(s), type });
-    if (s.free) hint(saved ? say('back at your free build', 'back at your free build · lift from the heaps, the junk, or N for a pile of stone') : say('a free build, here · tap any stone in a heap, or the junk, to lift it · ⋯ brings a pile of stone', 'a free build, here · point at any stone in a heap or the junk and click to lift it · N brings a pile of stone · P puts it away'), 7000);
-    else if (reopen) hint(`stint ${s.id + 1}, opened again · it is bedded in: lift what has nothing resting on it, copes first${say('', ' · P puts it away, Enter twice finishes it as it then stands')}`, 9000);
+    if (s.free) hint(saved ? say('back at your free build', 'back at your free build · lift from the heaps, the junk, or have a pile of stone brought') : say('a free build, here · tap any stone in a heap, or the junk, to lift it · ⋯ brings a pile of stone', 'a free build, here · point at any stone in a heap, or the junk, and lift it'), 7000);
+    else if (reopen) hint(`stint ${s.id + 1}, opened again · it is bedded in: lift what has nothing resting on it, copes first`, 9000);
     else hint(`stint ${s.id + 1} of ${stints.length} · ${STONE_TYPES[type].name} · your suit is bringing stone from the heaps`, 6000);
     return true;
   }
@@ -461,7 +461,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   async function begin(px, pz, yaw) {
     const st = nearest(px, pz, ['todo', 'paused', 'remote', 'done']);
     if (st && st.state === 'done') {   // a finished stint opens again, to be taken down (or mended): asked twice, as finishing is
-      if (takeDown.id !== st.id || nowT - takeDown.t > 7) { takeDown = { id: st.id, t: nowT }; hint(say('this length is finished · “build” once more opens it: it comes down from the top, copes first', 'this stint is finished · B again to open it: it comes down from the top, copes first'), 7000); return false; }
+      if (takeDown.id !== st.id || nowT - takeDown.t > 7) { takeDown = { id: st.id, t: nowT }; hint(say('this length is finished · “build” once more opens it: it comes down from the top, copes first', 'this stint is finished · once more opens it: it comes down from the top, copes first'), 7000); return false; }
       takeDown = { id: -1, t: 0 }; return start(st);
     }
     if (st) return start(st);
@@ -557,7 +557,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     if (!parts.length) { hint(say('press it against another piece first', 'press it against another piece first, then J glues them'), 3200); return; }
     let n = 0; for (const [o, P] of parts) if (joinStones(st, o, P)) { n++; netSend({ b: 'gl', s: A.s.id, a: st.uid, c: o.uid, p: [r3(P.x), r3(P.y), r3(P.z)] }); }
     if (held === st) drop(true);   // it holds by its glue now
-    hint(n ? `glued to ${n} piece${n === 1 ? '' : 's'} · lift any one and the rest come too${say('', ' · Shift+J unglues')}` : 'already glued there', 3500); onChange();
+    hint(n ? `glued to ${n} piece${n === 1 ? '' : 's'} · lift any one and the rest come too` : 'already glued there', 3500); onChange();
   }
   function dropFree(s) { free.sites = free.sites.filter(f => f.id !== s.id); const i = freeSites.indexOf(s); if (i >= 0) freeSites.splice(i, 1); persist(); }
   function giveBack(st) {   // a stone taken from a heap goes back to its place there
@@ -568,7 +568,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   /** Fix what stands in the wall; the rest of the pile goes back. */
   function finish() {
     if (!A || A.queue.length) return false; if (held) drop(true);
-    if (A.s.free) { const n = A.stones.length; pause(); hint(n ? `kept: ${n} stone${n === 1 ? '' : 's'} as you set them${say('', ' · B here to carry on')}` : 'nothing set here, so nothing kept', 6000); return true; }
+    if (A.s.free) { const n = A.stones.length; pause(); hint(n ? `kept: ${n} stone${n === 1 ? '' : 's'} as you set them` : 'nothing set here, so nothing kept', 6000); return true; }
     const s = A.s, res = read(), inWall = res.stones.map(i => i.s);
     if (inWall.length < 8) { hint(say('nothing much stands in the wall yet · “put away” keeps it for later', 'nothing much stands in the wall yet · Backspace on a held stone undoes, P puts the stint away for later'), 6000); return false; }
     for (const st of A.stones) if (!inWall.includes(st)) giveBack(st);
@@ -804,7 +804,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   }
   function stickHeld() {
     const g = glueTo || glueCandidate(held);
-    if (!g) { hint('bring it near another piece (a green line shows where they would meet), then ' + say('“stick”', 'J sticks them'), 3500); return; }
+    if (!g) { hint('bring it near another piece (a green line shows where they would meet), then ' + 'stick them', 3500); return; }
     const dx = g.p2.x - g.p1.x, dy = g.p2.y - g.p1.y, dz = g.p2.z - g.p1.z, L = Math.hypot(dx, dy, dz), k = L > 0.004 ? (L - 0.002) / L : 0;
     const grp = groupOf(held);
     for (const m of grp) { const t = m.body.translation(); m.body.setTranslation({ x: t.x + dx * k, y: t.y + dy * k, z: t.z + dz * k }, true); m.body.setLinvel({ x: 0, y: 0, z: 0 }, true); m.body.setAngvel({ x: 0, y: 0, z: 0 }, true); }
@@ -812,7 +812,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     if (joinStones(g.a, g.b, g.p2)) netSend({ b: 'gl', s: A.s.id, a: g.a.uid, c: g.b.uid, p: [r3(g.p2.x), r3(g.p2.y), r3(g.p2.z)] });
     for (const x of groupOf(held)) { x.body.setGravityScale(0, true); x.body.wakeUp(); }   // what it stuck to comes up with it
     glueTo = null; showGlue(null); act(); onChange();
-    hint(`stuck · ${groupOf(held).size} pieces in hand · shake to pull them apart${say('', ' · click lets go')}`, 3000);
+    hint(`stuck · ${groupOf(held).size} pieces in hand · shake to pull them apart`, 3000);
   }
   function shakeApart() {
     const grp = [...groupOf(held)]; let n = 0;
@@ -1100,7 +1100,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
       return;
     }
     // delivery: a few stones a frame until the pile is all there
-    if (A.queue.length) { act(); const t0 = performance.now(); while (A.queue.length && performance.now() - t0 < 7) { const [cls, seed, x, z, yaw, o] = A.queue.shift(); addStone(cls, seed, x, z, yaw, o); } if (!A.queue.length) { onChange(); hint(say('the pile is here · tap a stone to lift it, and it hangs where you look · two fingers turn it and bring it nearer', 'the pile is here · point at a stone and click to lift it · it hangs where you look: the wheel brings it nearer or sends it farther'), 7000); } }
+    if (A.queue.length) { act(); const t0 = performance.now(); while (A.queue.length && performance.now() - t0 < 7) { const [cls, seed, x, z, yaw, o] = A.queue.shift(); addStone(cls, seed, x, z, yaw, o); } if (!A.queue.length) { onChange(); hint(say('the pile is here · tap a stone to lift it, and it hangs where you look · two fingers turn it and bring it nearer', 'the pile is here · point at a stone and lift it, and it hangs where you look'), 7000); } }
     A.physics.step(dt, h => steer(h));
     netTick();
     for (const st of A.stones) { if (st !== held && st.body.isSleeping()) continue; const p = st.body.translation(), r = st.body.rotation(); st.mesh.position.set(p.x, p.y, p.z); st.mesh.quaternion.set(r.x, r.y, r.z, r.w); if (p.y < -3) { st.body.setTranslation({ x: 0, y: 0.5, z: 3 }, true); st.body.setLinvel({ x: 0, y: 0, z: 0 }, true); } }
@@ -1166,7 +1166,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
       case 'Backspace': undoLast(); return true;
       case 'KeyP': pause(); return true;
       case 'KeyN': moreStone(); return true;
-      case 'Enter': if (performance.now() - confirmT < 4000) { confirmT = -9; finish(); } else { confirmT = performance.now(); hint(say('“finish” once more to finish this length: what stands in the wall is fixed, the rest of the pile goes back', 'Enter again to finish this stint: what stands in the wall is fixed, the rest of the pile goes back'), 4000); } return true;
+      case 'Enter': if (performance.now() - confirmT < 4000) { confirmT = -9; finish(); } else { confirmT = performance.now(); hint(say('“finish” once more to finish this length: what stands in the wall is fixed, the rest of the pile goes back', 'once more finishes this stint: what stands in the wall is fixed, the rest of the pile goes back'), 4000); } return true;
     }
     return false;
   }

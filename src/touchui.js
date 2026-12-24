@@ -11,32 +11,8 @@
 //
 // Like the controller (gamepad.js), a button sends the key or the click it stands for, so what a key means is still decided in one place.
 // The rest of the game's panels are fitted to fingers and to a phone on its side at the foot of the stylesheet here.
+import { icon } from './icons.js';
 
-const IC = {   // drawn on a 24-unit square, in lines
-  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M9 6l-5 5 5 5M4 11h10a6 6 0 0 1 6 6v1"/>', more: '<g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></g>',
-  jump: '<path d="M12 16.5V4M7 9l5-5 5 5M6 20.5h12"/>', stand: '<circle cx="12" cy="4.6" r="2.1"/><path d="M12 8v7M8.3 11h7.4M12 15l-3 6M12 15l3 6"/>',
-  crouch: '<circle cx="13.6" cy="5" r="2.1"/><path d="M12.4 8.4L9.4 13.8h6.2v6.4M9.4 13.8L8.2 18.7 3.8 20.2M11.8 9.8l4.6 1.5"/>', lie: '<circle cx="19" cy="13.8" r="2.1"/><path d="M16 15.3L3.5 18M12 16.1l-2.5-3.6M3.5 21h17"/>', letgo: '<path d="M7 3v18M11 4.5V15M11 15l-2.8-2.8M11 15l2.8-2.8M17 8.5v7"/>',
-  void: '<circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="9.6" ry="3.9" transform="rotate(-20 12 12)"/>',
-  lift: '<path d="M12 9V2.6M9.2 5.2L12 2.4l2.8 2.8"/><path d="M6 20.5l-1.8-3.9 2.9-3.5 6.2-.7 5 2.3 1.5 3.6-2.3 2.2z"/>', set: '<path d="M12 2.4v6.5M9.2 6.2L12 9l2.8-2.8"/><path d="M6 20.5l-1.8-3.9 2.9-3.5 6.2-.7 5 2.3 1.5 3.6-2.3 2.2z"/>',
-  gun: '<path d="M2.8 7.5h18.4v4h-9.4l-1.1 3H7.3L5.9 19H2.9l1.4-6.2-1.5-1.5z"/>', fire: '<circle cx="12" cy="12" r="3.4" fill="currentColor" stroke="none"/><path d="M12 2.5v3.8M12 17.7v3.8M2.5 12h3.8M17.7 12h3.8"/>',
-  aim: '<circle cx="12" cy="12" r="7.3"/><path d="M12 2.5v6.3M12 15.2v6.3M2.5 12h6.3M15.2 12h6.3"/>', reload: '<path d="M19.3 12.5a7.3 7.3 0 1 1-2.2-5.7M19.5 3.3v4.2h-4.2"/>',
-  sextant: '<path d="M12 4L5.4 18.2a13 13 0 0 0 13.2 0zM12 4l1.7 16"/><circle cx="12" cy="3.7" r="1.2"/>', eye: '<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/>', lower: '<path d="M6 7l6 6 6-6M5 18.5h14"/>',
-  star: '<path d="M12 2.8l2 7.2 7.2 2-7.2 2-2 7.2-2-7.2-7.2-2 7.2-2z"/>', fix: '<path d="M3 18.5L20.5 5M5 4l11 17M2.8 10.5l18.5 2.2"/><circle cx="11" cy="12" r="2.6"/>',
-  plant: '<path d="M12 21v-9.5M12 12.5C12 8.3 9.2 5.5 4.3 5.3c0 4.4 2.9 7.2 7.7 7.2zM12 16c0-3.6 2.6-6 7.5-6.2 0 4-2.8 6.2-7.5 6.2z"/>', list: '<path d="M9 6h11M9 12h11M9 18h11"/><g fill="currentColor" stroke="none"><circle cx="4.8" cy="6" r="1.3"/><circle cx="4.8" cy="12" r="1.3"/><circle cx="4.8" cy="18" r="1.3"/></g>',
-  dig: '<path d="M12 2.8V13M8.8 2.8h6.4M8 13h8v3.5c0 2.7-2.2 4.3-4 5-1.8-.7-4-2.3-4-5z"/>', build: '<path d="M2.8 5.5h8.7v4.6H2.8zM11.5 5.5h9.7v4.6h-9.7zM2.8 10.1h5.4v4.6H2.8zM8.2 10.1h7.4v4.6H8.2zM15.6 10.1h5.6v4.6h-5.6zM2.8 14.7h9.2v4.6H2.8zM12 14.7h9.2v4.6H12z"/>',
-  space: '<circle cx="12" cy="12" r="9"/><path d="M3.7 13.6c3.2 1.3 13.4 1.3 16.6 0M9 13.9V11M9 11a1.9 1.9 0 1 0-.01 0M14.5 13.9v-2"/>', self: '<circle cx="12" cy="8" r="4"/><path d="M4.3 20.5c.8-4.2 3.9-6.3 7.7-6.3s6.9 2.1 7.7 6.3"/>',
-  wave: '<path d="M8.2 12.5V6.3a1.5 1.5 0 0 1 3 0v4.9M11.2 10.8V4.6a1.5 1.5 0 0 1 3 0v6.4M14.2 11V6a1.5 1.5 0 0 1 3 0v8.3c0 4.2-2.3 7.1-6 7.1-3 0-4.6-1.4-6.2-4.1l-1.9-3.4a1.5 1.5 0 0 1 2.6-1.5l2.5 2.9"/>',
-  brodie: '<circle cx="12" cy="12" r="9"/><path d="M9.2 9v2.6M14.8 9v2.6M5.2 16.2c3 1.5 10.6 1.5 13.6 0"/>', people: '<circle cx="9" cy="8.6" r="3.3"/><path d="M2.8 19.5c.6-3.9 3-5.9 6.2-5.9s5.6 2 6.2 5.9M15.3 5.5a3.3 3.3 0 0 1 .3 6.2M17.7 14c2 .8 3.2 2.7 3.5 5.5"/>',
-  sound: '<path d="M4 9.3v5.4h3.4L12 18.6V5.4L7.4 9.3zM15.4 9a4.4 4.4 0 0 1 0 6M18 6.4a8 8 0 0 1 0 11.2"/>', mute: '<path d="M4 9.3v5.4h3.4L12 18.6V5.4L7.4 9.3zM15.8 9.7l4.7 4.7M20.5 9.7l-4.7 4.7"/>',
-  settings: '<path d="M4 7.5h8.5M17 7.5h3M4 16.5h3M11.5 16.5H20"/><circle cx="14.8" cy="7.5" r="2.2"/><circle cx="9.2" cy="16.5" r="2.2"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.4 9.5a2.7 2.7 0 1 1 3.9 2.4c-.9.5-1.3 1-1.3 2"/><circle cx="12" cy="16.9" r=".6" fill="currentColor"/>',
-  full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7V21"/>', micoff: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7V21M4 3.5l16 17"/>',
-  vapor: '<path d="M12.2 2.8c.4 3.7 4.7 5.3 4.7 10.1a4.9 4.9 0 0 1-9.8 0c0-1.9.9-3.2 1.9-4.3.2 1.4.9 2.1 1.8 2.3-.4-2.9.1-5.6 1.4-8.1z"/>', heart: '<circle cx="7.3" cy="16.4" r="2.5"/><circle cx="13" cy="17.7" r="2.3"/><circle cx="17.7" cy="15" r="2.1"/><circle cx="10.3" cy="11.6" r="2.1"/><circle cx="14.9" cy="10.3" r="1.9"/><circle cx="11.7" cy="6.7" r="1.7"/>',
-  length: '<path d="M12 3v11M8 10.3l4 4 4-4M3.5 19.5h17"/>', edge: '<rect x="9.3" y="3.5" width="5.4" height="14.5" rx="1.2"/><path d="M4 21h16"/>', roll: '<path d="M19.6 12.6a7.7 7.7 0 1 1-2.3-6M19.8 3v4.3h-4.3"/><rect x="9.3" y="10" width="5" height="4.6" rx=".8"/>',
-  press: '<path d="M12 3v9.5M8 8.8l4 4 4-4M4 16.5h16M7 20.5h10"/>', ghost: '<circle cx="12" cy="12" r="9" stroke-dasharray="3.2 3"/><path d="M6.5 12h10M13 8.3l3.7 3.7L13 15.7"/>', fine: '<path d="M3.5 14.5h17M6 11v3.5M9 9v5.5M12 6v8.5M15 9v5.5M18 11v3.5"/>',
-  stone: '<path d="M5 19.5l-1.8-4.3 2.9-4.1 6.2-1 5.2 2.5 1.5 4-2.3 2.9z"/><path d="M18 3v6M15 6h6"/>', undo: '<path d="M8 4.5L3.8 8.7 8 12.9M4 8.7h10a5.6 5.6 0 0 1 0 11.3h-3"/>', done: '<path d="M4.5 12.8l5 5L19.7 6.7"/>',
-  stick: '<path d="M2.8 7.5h7v9h-7zM14.2 7.5h7v9h-7z"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/>', unstick: '<path d="M2.5 7.5h6v9h-6zM15.5 7.5h6v9h-6zM13 4.5l-2 5M13 14.5l-2 5"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>', leaf: '<path d="M5 19c0-9 5-14 14.5-14C19.5 14.5 14 19 5 19zM5 19l8-8"/>',
-};
-const icon = (k, s = 24) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || ''}</svg>`;
 
 // where the buttons by the right thumb go: how far their middles are in from the corner (right, up) and how wide they are, in points
 const SLOT = { P: [39, 39, 78], S1: [118.5, 29, 58], S2: [95.6, 95.6, 58], S3: [29, 118.5, 58], O1: [185, 29, 58], M1: [29, 113, 50], M2: [101, 131, 46] };
@@ -84,20 +60,6 @@ body.tui.ttab { --u:1.14; --el:max(22px, calc(var(--sl) + 8px)); --er:max(22px, 
 /* gestures: a strip along the top, that stays till it is closed */
 #tui .strip { position:absolute; left:calc(var(--tl) + 56px); right:calc(var(--er) + 150px); top:var(--et); display:none; gap:7px; overflow-x:auto; pointer-events:auto; touch-action:pan-x; scrollbar-width:none; -webkit-mask:linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 26px), transparent); mask:linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 26px), transparent); padding:0 24px 0 12px; } #tui .strip.in { display:flex; } #tui .strip::-webkit-scrollbar { display:none; }
 #tui .strip button { flex:none; height:42px; padding:0 15px; border-radius:21px; font-size:12px; white-space:nowrap; touch-action:pan-x; background:rgba(11,14,19,.62); } #tui .strip button.x { padding:0 11px; }
-/* the menu */
-#tmenu { position:fixed; inset:0; z-index:24; display:none; font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace; color:#f1ece2; -webkit-user-select:none; user-select:none; touch-action:manipulation; } #tmenu.in { display:block; }
-#tmenu .shade { position:absolute; inset:0; background:rgba(4,6,9,.34); }
-#tmenu .mcard { position:absolute; left:var(--el); top:var(--et); width:min(700px, calc(100% - var(--el) - var(--er))); max-height:calc(100% - var(--et) - max(10px, var(--sb))); overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; box-sizing:border-box; display:grid; grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr); gap:14px 20px; padding:14px 16px 16px; background:rgba(9,12,16,.82); border:1px solid rgba(233,228,218,.2); border-radius:22px; -webkit-backdrop-filter:blur(14px) saturate(1.2); backdrop-filter:blur(14px) saturate(1.2); animation:tuiIn .18s ease-out; }
-#tmenu .tiles { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; align-content:start; } #tmenu button { -webkit-tap-highlight-color:transparent; font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; }
-#tmenu .tile { height:66px; border-radius:15px; background:rgba(233,228,218,.055); border:1px solid rgba(233,228,218,.13); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; padding:0 2px; font-size:10.5px; } #tmenu .tile:active { background:rgba(233,228,218,.24); } #tmenu .tile.on { background:rgba(70,170,195,.3); border-color:rgba(160,240,255,.5); } #tmenu .tile.off { opacity:.35; }
-#tmenu .dials { display:flex; flex-direction:column; gap:10px; min-width:0; } #tmenu .dial { border-radius:15px; background:rgba(233,228,218,.055); border:1px solid rgba(233,228,218,.13); padding:9px 13px 5px; }
-#tmenu .dh { display:flex; align-items:center; gap:8px; font-size:12px; min-height:38px; } #tmenu .dh svg { flex:none; opacity:.8; } #tmenu .dh .g { flex:1; min-width:0; } #tmenu .dh button { height:36px; border-radius:18px; padding:0 13px; background:rgba(233,228,218,.08); border:1px solid rgba(233,228,218,.2); font-size:11px; white-space:nowrap; min-width:0; } #tmenu .dh button:active { background:rgba(233,228,218,.26); }
-#tmenu #dLabel { font:inherit; color:inherit; letter-spacing:0; text-transform:none; min-width:58px; text-align:left; text-wrap:balance; line-height:1.3; }
-#tmenu input[type=range] { -webkit-appearance:none; appearance:none; display:block; width:100%; height:40px; margin:0; background:linear-gradient(rgba(233,228,218,.3), rgba(233,228,218,.3)) center / 100% 3px no-repeat; outline:none; touch-action:pan-y; } #tmenu input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:28px; height:28px; border-radius:50%; background:#f1ece2; border:0; box-shadow:0 1px 6px rgba(0,0,0,.5); }
-/* while a dial is being turned the rest of the menu clears out of the way of the sky */
-#tmenu.sliding .shade { opacity:0; } #tmenu .shade, #tmenu .mcard, #tmenu .tiles, #tmenu .dial { transition:opacity .2s, background .2s, border-color .2s; } #tmenu.sliding .mcard { background:transparent; border-color:transparent; -webkit-backdrop-filter:none; backdrop-filter:none; } #tmenu.sliding .tiles, #tmenu.sliding .dial:not(.now) { opacity:0; } #tmenu.sliding .dial.now { background:rgba(9,12,16,.62); }
-@media (max-width:640px) { #tmenu .dh button { padding:0 10px; } #tmenu .dh svg { display:none; } } @media (max-width:560px) { #tmenu .mcard { grid-template-columns:minmax(0, 1fr); } }
-@media (max-height:335px) { #tmenu .tile { height:58px; } #tmenu .mcard { padding:10px 12px; gap:10px 14px; } #tmenu .dial { padding:5px 12px 2px; } }
 /* a phone held upright */
 #tturn { position:fixed; inset:0; z-index:80; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:0 34px; box-sizing:border-box; color:#f1ece2; background:rgba(3,4,8,.88); -webkit-backdrop-filter:blur(9px); backdrop-filter:blur(9px); font:13px/1.6 'IBM Plex Mono',ui-monospace,Menlo,monospace; touch-action:none; } #tturn.in { display:flex; }
 #tturn h2 { font:400 34px/1.1 'Cormorant Garamond',Georgia,serif; margin:30px 0 10px; } #tturn p { margin:0; max-width:300px; color:rgba(241,236,226,.72); } #tturn p.lock { margin-top:20px; font-size:11.5px; color:rgba(241,236,226,.56); opacity:0; transition:opacity 1s; } #tturn.wait p.lock { opacity:1; }
@@ -171,8 +133,7 @@ const OFFER_AT = { walk: 136, armed: 158, sextant: 158, plant: 136 };   // how h
 
 /**
  * o: { view(): how things are now (see main.js touchView), key(code, down, shift, repeat), click(), look(dx, dy) (points), turn(kind, sign, fine), reach(factor),
- *      started(): bool, menu: the menu's tiles [{ id, icon, label(), go(), on(), show(), off() }], dials: { time: [...], season: [...] } (the
- *      bar's own sliders and buttons, which live in the menu here), mic(down), closePanels(): bool }
+ *      started(): bool, menu: the menu (menu.js), mic(down) }
  */
 export function createTouchUI(o) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -265,19 +226,10 @@ export function createTouchUI(o) {
 
   // ---------------------------------------------------------------- at the top left: the menu; and in a room, your microphone
   const tl = el('div', 'tl', '', root), bMenu = el('button', 'round', icon('menu', 23), tl), bMic = el('button', 'round mic', icon('micoff', 22), tl); bMenu.type = bMic.type = 'button'; bMenu.setAttribute('aria-label', 'menu'); bMic.style.display = 'none'; bMenu._look = bMic._look = false;
-  wire(bMenu, () => ({ act: () => openMenu(!menuOpen), how: 'up' }));
+  wire(bMenu, () => ({ act: () => menu.toggle(), how: 'up' }));
   { let id = null, t0 = 0; bMic.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; t0 = performance.now(); try { bMic.setPointerCapture(id); } catch (_) {} o.mic('down'); buzz(); });   // tapped: on, or off. Held: on while you hold it
     const up = e => { if (e.pointerId !== id) return; id = null; o.mic(performance.now() - t0 < 350 ? 'tap' : 'up'); refresh(); }; for (const ev of ['pointerup', 'pointercancel']) bMic.addEventListener(ev, up); bMic.addEventListener('click', e => e.stopPropagation()); }
-  const menu = el('div', '', '<div class="shade"></div><div class="mcard" role="dialog" aria-label="menu"><div class="tiles"></div><div class="dials"></div></div>', document.body); menu.id = 'tmenu'; let menuOpen = false;
-  const tiles = o.menu.map(q => { const b = el('button', 'tile', '', menu.querySelector('.tiles')); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); if (q.off && q.off()) { if (q.why) q.why(); return; } if (!q.stay) openMenu(false); q.go(); refresh(); if (q.stay) drawMenu(); }); return [q, b]; });
-  { const D = menu.querySelector('.dials'), mk = (ic, name, head, slider) => { const d = el('div', 'dial', `<div class="dh">${icon(ic, 20)}<span class="g"></span></div>`, D), h = d.firstChild, g = h.querySelector('.g'); if (typeof name === 'string') g.textContent = name; else { g.replaceWith(name); name.classList.add('g'); } for (const b of head) h.appendChild(b); d.appendChild(slider);
-      const end = () => { clearTimeout(mk.t); mk.t = setTimeout(() => { menu.classList.remove('sliding'); d.classList.remove('now'); }, 700); };
-      slider.addEventListener('input', () => { clearTimeout(mk.t); for (const x of D.children) x.classList.toggle('now', x === d); menu.classList.add('sliding'); end(); }); };
-    mk('sun', 'time of day', o.dials.time.buttons, o.dials.time.slider); mk('leaf', o.dials.season.label, o.dials.season.buttons, o.dials.season.slider); }
-  menu.querySelector('.shade').addEventListener('click', () => openMenu(false)); for (const ev of ['touchstart', 'pointerdown', 'mousedown', 'click', 'wheel']) menu.addEventListener(ev, e => e.stopPropagation(), { passive: true });
-  function drawMenu() { for (const [q, b] of tiles) { b.style.display = !q.show || q.show() ? '' : 'none'; const l = typeof q.label === 'function' ? q.label() : q.label, h = icon(typeof q.icon === 'function' ? q.icon() : q.icon, 25) + `<span>${l}</span>`; if (b._h !== h) b.innerHTML = b._h = h; b.classList.toggle('on', !!(q.on && q.on())); b.classList.toggle('off', !!(q.off && q.off())); } }
-  function openMenu(on) { if (on === menuOpen) return; menuOpen = on; if (on) { if (o.closePanels) o.closePanels(); strip.classList.remove('in'); drawMenu(); menu.querySelector('.mcard').scrollTop = 0; } menu.classList.toggle('in', on); menu.classList.remove('sliding'); refresh(); }
-
+  const menu = o.menu; menu.onToggle(on => { if (on) strip.classList.remove('in'); refresh(); });   // (menu.js: the same one the keys and the controller open)
   const strip = el('div', 'strip', '', root);
   for (const [label, d] of GESTURES) { const b = el('button', '', label, strip); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); press('Digit' + d); }); }
   { const b = el('button', 'x', icon('close', 20), strip); b.type = 'button'; b.setAttribute('aria-label', 'put the gestures away'); b.addEventListener('click', e => { e.stopPropagation(); strip.classList.remove('in'); }); strip.prepend(b); }
@@ -294,7 +246,7 @@ export function createTouchUI(o) {
   const upright = () => Math.min(screen.width, screen.height) < 600 && innerHeight > innerWidth && !typing();   // (asked afresh each time: there are phones that unfold)
   turn.addEventListener('touchmove', e => e.preventDefault(), { passive: false }); turn.querySelector('button').addEventListener('click', e => { e.stopPropagation(); waiting = null; gate(); });
   function gate() {
-    const show = upright() && (!!waiting || (o.started() && !v.film && !v.panel && !menuOpen));
+    const show = upright() && (!!waiting || (o.started() && !v.film && !v.panel && !menu.isOpen));
     if (show !== turn.classList.contains('in')) { turn.classList.toggle('in', show); turn.classList.remove('wait'); turnAt = performance.now(); if (show) { for (const b of Object.values(slots)) b._drop(); endStick(); } }
     if (show) { turn.classList.toggle('title', !o.started()); if (performance.now() - turnAt > 5200) turn.classList.add('wait'); }
     if (waiting && !upright()) { const f = waiting; waiting = null; setTimeout(f, 420); }   // (turned: a moment for the page to settle to its new shape)
@@ -303,7 +255,7 @@ export function createTouchUI(o) {
   // ---------------------------------------------------------------- how things are, a few times a second
   let size = '';
   function refresh() {
-    v = o.view(); const quiet = !o.started() || v.film || v.panel || v.pad || menuOpen || turn.classList.contains('in');
+    v = o.view(); const quiet = !o.started() || v.film || v.panel || v.pad || menu.isOpen || turn.classList.contains('in');
     root.classList.toggle('away', quiet); document.body.classList.toggle('tfps', !!v.fps); document.body.classList.toggle('twork', v.mode === 'build' || v.mode === 'free');
     const free = !quiet && !v.down, list = free ? buttons(v).filter(Boolean) : [], want = {}; for (const q of list) want[q[0]] = q;
     if (!(v.mode === 'build' || v.mode === 'free')) openTray(false);
@@ -341,7 +293,7 @@ export function createTouchUI(o) {
     gestures() { strip.classList.toggle('in'); strip.scrollLeft = 0; },
     /** A phone held upright is asked to turn before f() goes ahead (true: it is waiting). */
     needTurn(f) { if (!upright()) return false; waiting = f; gate(); return true; },
-    get turning() { return turn.classList.contains('in'); }, get menuOpen() { return menuOpen; }, closeMenu() { openMenu(false); }, get typing() { return typing(); },
-    _t: { slots, dpad, rock, menu, root, told },
+    get turning() { return turn.classList.contains('in'); }, get menuOpen() { return menu.isOpen; }, closeMenu() { menu.close(); }, get typing() { return typing(); },
+    _t: { slots, dpad, rock, menu: menu.el, root, told },
   };
 }

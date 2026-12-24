@@ -1,16 +1,16 @@
 // padmap.js: the control map. A drawing of the controller with each button's job written beside it and a line from one to the other,
 // for what you are doing right now; L1 and R1 turn to the other things you might be doing, so the whole of it is a few presses away.
-// A controller's Options button opens it (the keys' ? is still the written sheet, help.js, and △ here goes on to that).
+// It is in the menu (Options, then △ or “controls”; the keys' ? is the written sheet, help.js, and △ here goes on to that).
 // It draws nothing of its own invention: every word comes from gamepad.js's MAP, the table the buttons themselves are read from.
 
 // what you might be doing: [MAP key, what to call it, a line under the title]
 const MODES = [
-  ['walk', 'walking, hands empty', 'The d-pad is the tool belt. The one in your hands, pressed again, goes away; another takes its place.'],
+  ['walk', 'walking, hands empty', '{2} does what is in front of you: the screen says what. The d-pad is the tool belt: the one in your hands, pressed again, goes away.'],
   ['L1', 'gestures', 'Hold {4}, on foot, and this is what the buttons do.'],
   ['armed', 'with a gun', 'Shot down, in a room: {0} gets you up where you lie, {1} at the gate.'],
   ['sextant', 'with the sextant', 'A clear night, a named star, three sights far apart round the sky; then work the fix.'],
   ['plant', 'planting', 'With the list open the d-pad goes up and down it and across its kinds, {0} takes the one lit, {1} closes it.'],
-  ['build', 'building the wall', 'With a stone work open the d-pad and the bumpers are the stone’s. (A DualSense connected in Settings also gives the touch pad: a finger up and down for farther and nearer, across to turn.)'],
+  ['build', 'building the wall', 'While you hold a stone the d-pad and bumpers are the stone’s; with nothing in hand the d-pad is the tool belt. (A DualSense connected in Settings also gives the touch pad: a finger up and down for farther and nearer, across to turn.)'],
   ['free', 'a free build', 'As at the wall, with glue.'],
   ['space', 'the space view', ''],
 ];
@@ -89,7 +89,7 @@ export function createPadMap(o) {
       + `<div class="tabs"><kbd>${esc(N[4])}</kbd>${MODES.map((m, i) => `<button data-i="${i}" class="${i === at ? 'at' : ''}${i === nowAt ? ' now' : ''}">${esc(m[1])}</button>`).join('')}<kbd>${esc(N[5])}</kbd></div>`
       + `<p class="note">${esc(note.replace(/\{(\d+)\}/g, (m, i) => N[+i]))}</p>`
       + `<div class="map"><div class="col l">${LEFT.map(row).join('')}</div><div class="mid">${drawing(N, new Set(J.keys()))}<div class="under">${UNDER.map(row).join('')}</div></div><div class="col r">${RIGHT.map(row).join('')}</div></div>`
-      + `<div class="foot"><span><kbd>${esc(N[4])}</kbd> <kbd>${esc(N[5])}</kbd> the other things you might be doing</span><span><kbd>${esc(N[3])}</kbd> every control, written out</span><span><kbd>${esc(N[2])}</kbd> the pointer: Settings and the rest</span><span><kbd>${esc(N[1])}</kbd> or <kbd>${esc(N[9])}</kbd> close</span></div>`
+      + `<div class="foot"><span><kbd>${esc(N[4])}</kbd> <kbd>${esc(N[5])}</kbd> the other things you might be doing</span><span><kbd>${esc(N[3])}</kbd> every control, written out</span><span><kbd>${esc(N[2])}</kbd> a pointer, for anything made for a mouse</span><span><kbd>${esc(N[1])}</kbd> or <kbd>${esc(N[9])}</kbd> close</span></div>`
       + `<svg class="lines"></svg></div>`;
     requestAnimationFrame(lines);
   }

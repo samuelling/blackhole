@@ -105,7 +105,7 @@ export function createMulti(o) {
         <li><i style="background:${css(outfit.suit)}"></i><span>${esc(name || 'you')} <small>(you)</small></span></li>
         ${[...others.values()].map(p => `<li><i style="background:${css(p.outfit ? p.outfit.suit : [0.5, 0.5, 0.5])}"></i><span>${esc(p.name || '…')} <small>${p.peer ? (p.peer.path === 'direct' ? 'direct' : p.peer.path === 'relay' ? 'via relay, no voice' : 'connecting…') : ''}</small></span><button data-mute="${p.id}" title="mute or unmute their voice">${p.muted ? '🔇' : '🔊'}</button></li>`).join('')}
       </ul>
-      <label><input type="checkbox" id="mpHide" ${hideName ? 'checked' : ''}> hide my name from the others${o.isTouch ? '' : ' (H)'}</label>
+      <label><input type="checkbox" id="mpHide" ${hideName ? 'checked' : ''}> hide my name from the others</label>
       <label><input type="checkbox" id="mpAll" ${hearAll ? 'checked' : ''}> hear everyone as if they were close</label>
       <label><input type="checkbox" id="mpSky" ${followSky ? 'checked' : ''}> share the sky (the room's clock and calendar)</label>
       <label><input type="checkbox" id="mpOpen" ${micOpen ? 'checked' : ''}> open mic (otherwise ${o.isTouch ? 'hold the microphone by the menu' : 'hold \` or the mic button'} to talk)</label>
@@ -114,7 +114,7 @@ export function createMulti(o) {
       <h3>Your name</h3><input type="text" id="mpName" maxlength="16" placeholder="astronaut" value="${esc(name)}" autocomplete="off" spellcheck="false">${o.isTouch ? rm + `<div class="st">${esc(status)}</div>` : ''}
       <h3>Your suit</h3><div class="tops">${BODIES.filter(b => !b.soon).map(b => `<button data-body="${b.id}" aria-pressed="${(outfit.b || 'astro') === b.id}" title="${esc(b.note)}">${esc(b.name)}</button>`).join('')}</div>
       <h3>How you carry yourself</h3><div class="tops">${[['classic', 'by the rules']].concat((motionLib() ? motionLib().gaits : []).map(g => [g.id, g.name])).map(g => `<button data-gait="${g[0]}" aria-pressed="${(outfit.g || 'easy') === g[0]}">${esc(g[1])}</button>`).join('')}</div>
-      <h3>Gestures${o.isTouch ? '' : ' (keys 1-9, 0)'}</h3><div class="tops">${EMOTES.map(g => `<button data-emote="${g[0]}">${esc(g[1])}</button>`).join('')}</div>
+      <h3>Gestures${o.isTouch ? '' : ' (G, then 1-9 or 0)'}</h3><div class="tops">${EMOTES.map(g => `<button data-emote="${g[0]}">${esc(g[1])}</button>`).join('')}</div>
       <h3>Its colours</h3><div class="pre">${pre}</div>
       <h3>Suit colour</h3><div class="sw">${sw(SUITS, 'suit')}</div>
       <h3>Trim (joints, belt, boots)</h3><div class="sw">${sw(SUITS, 'trim')}</div>

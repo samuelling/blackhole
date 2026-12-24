@@ -20,7 +20,8 @@
 // round pushed you and lie there, the view stepped out to see yourself, until you choose to get up: where you fell, or at the gate.
 // Anyone can turn off being shot (Settings → Garden); their own guns still work.
 //
-// Keys: Q picks up the gun you're looking at (swapping for the one you hold), or draws / puts away your own; Shift+Q puts it down.
+// What the game tells it (main.js): KeyQ picks up the gun you're looking at (swapping for the one you hold), or draws / puts away your own;
+// Shift+KeyQ puts it down. On the keyboard those are E, Q (or 1), and Q held.
 // Click fires (held, for the automatics), right button aims, R reloads. For now there are also crates of guns about the garden (the whole arsenal just
 // inside the gate, a kind each elsewhere): Q at one takes a gun (the next one each time, the one you held going back in). Touch and the controller have their own buttons.
 import { crateModel } from './crate.js';
@@ -84,7 +85,7 @@ export function createArms(o) {
   function fromCrate(c) {
     const w = crateGun(c); c.next = (c.order.indexOf(w) + 1) % c.order.length;
     take(w);   // (the one you held goes back in the crate)
-    o.hint(`${WEAPONS[w].name} · ${WEAPONS[w].cal} · ${o.isTouch ? '' : 'click fires, right button aims, R reloads'}${c.order.length > 1 ? (o.isTouch ? 'there are more in the crate' : ' · Q at the crate again for the next gun') : ''}`, 5000);
+    o.hint(`${WEAPONS[w].name} · ${WEAPONS[w].cal} · ${c.order.length > 1 ? 'there are more in the crate' : ''}`, 5000);
     return true;
   }
   function clearLying() { for (const L of lying.values()) group.remove(L.mesh); lying.clear(); }
@@ -114,7 +115,7 @@ export function createArms(o) {
     group.add(gun); hud(); foley('tug', 0.4, 1.2);
   }
   function unhold() { if (!held) return; group.remove(held.gun); const hm = held.ud.handMag; if (hm && hm.parent) hm.parent.remove(hm); held = null; trigger = false; aimOn = false; }
-  function stow() { if (!held) return; held.drawn = !held.drawn; held.rl = null; trigger = false; aimOn = false; hud(); foley('tug', 0.35, held.drawn ? 1.2 : 0.9); o.hint(held.drawn ? `${held.name} drawn` : `${held.name} put away${o.isTouch ? '' : ' · Q draws it'}`, 2000); }
+  function stow() { if (!held) return; held.drawn = !held.drawn; held.rl = null; trigger = false; aimOn = false; hud(); foley('tug', 0.35, held.drawn ? 1.2 : 0.9); o.hint(held.drawn ? `${held.name} drawn` : `${held.name} put away`, 2000); }
   function dropHeld() {
     if (!held) return; const me = o.me();
     const l = ['a' + (store.seq++).toString(36) + Math.random().toString(36).slice(2, 5), held.w, r3(me.x - Math.sin(me.yaw) * 1.2), r3(me.z - Math.cos(me.yaw) * 1.2), r3(Math.random() * 6.28)];
@@ -142,7 +143,7 @@ export function createArms(o) {
     const w = L.w; store.lying.splice(i, 1); group.remove(L.mesh); lying.delete(uid);
     if (held) dropHeld();
     take(w); save(); if (o.send) o.send({ a: 'take', u: uid });
-    o.hint(`${WEAPONS[w].name} · ${WEAPONS[w].cal}${o.isTouch ? '' : ' · click fires, right button aims, R reloads, Q puts it away'}`, 5000);
+    o.hint(`${WEAPONS[w].name} · ${WEAPONS[w].cal}`, 5000);
     return true;
   }
 
@@ -560,9 +561,9 @@ export function createArms(o) {
     for (const L of lying.values()) if (L.fall) { L.vy -= 4.2 * dt; L.mesh.position.y += L.vy * dt; const floor = L.gy + L.mesh.userData.lift; if (L.mesh.position.y <= floor) { L.mesh.position.y = floor; if (L.vy < -2) havoc.thud('iHard', L.mesh.position); L.fall = false; } }
     // the one you could pick up
     const nu = !downUntil && o.free() ? nearest() : null;
-    if (nu !== hintFor) { hintFor = nu; if (o.isTouch) { /* (offered on the screen: touchui.js) */ } else if (crateOf(nu)) { const c = crateOf(nu); o.hint(`Q · take a gun from the ${c.name} (${WEAPONS[crateGun(c)].name}${held ? `, for the ${held.name}` : ''})`, 3000); } else if (nu) o.hint(`Q · pick up the ${WEAPONS[lying.get(nu).w].name}${held ? ` (puts down the ${held.name})` : ''}`, 3000); }
+    if (nu !== hintFor) { hintFor = nu; }   // (it is offered on the screen: touchui.js, deskui.js)
     // down, and up again
-    if (downUntil) { downEl.style.opacity = 1; downEl.style.pointerEvents = 'auto'; const ready = now - downAt > 1.2; for (const b of downEl.querySelectorAll('button')) b.disabled = !ready; }
+    if (downUntil) { if (o.upKeys) { const K = o.upKeys(); downEl.querySelectorAll('kbd').forEach((k, i) => { if (k.textContent !== K[i]) k.textContent = K[i]; }); } downEl.style.opacity = 1; downEl.style.pointerEvents = 'auto'; const ready = now - downAt > 1.2; for (const b of downEl.querySelectorAll('button')) b.disabled = !ready; }
     else if (hp < HP && now - hurtAt > 4) { hp = Math.min(HP, hp + 12 * dt); if (hp >= HP) hud(); else if (Math.random() < 0.1) hud(); }
     hurt *= Math.exp(-dt * 2.2); hurtEl.style.opacity = hurt.toFixed(3);
     if (markT > 0) { markT -= dt; if (markT <= 0) cross.classList.remove('hit'); }

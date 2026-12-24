@@ -89,8 +89,8 @@ export function createPlanter({ scene, camera, garden, heightAt, hint, lock, unl
     ring.visible = true; ring.position.set(g.x, heightAt(g.x, g.z) + 0.03, g.z); outer.scale.setScalar(c.r || 0.3); pot.scale.setScalar(0.115);
     ringMat.color.set(!c.ok ? 0xff7a66 : c.crowd < 0.995 ? 0xffc46b : 0x9dffb0);
     const status = !c.ok ? `<span class="st no">${c.why}</span>` : c.crowd < 0.995 ? `<span class="st warn">crowded here: it will reach ${pct(c.crowd)} of its size</span>` : `<span class="st">room to grow · ${f.meta.split(' · ').slice(1, 4).join(' · ')}</span>`;
-    const mine = !look ? '' : look.garden ? `<br>here: ${nameOf(look.k)}, the garden's own · ${isTouch ? '“dig up” takes it out' : 'X digs it up'} (and frees the spot)` : `<br>yours here: ${nameOf(look.k)} · ${look.age < 0.1 ? 'just planted' : look.age.toFixed(1) + ' years'} · ${pct(look.size)} of full size${look.crowd < 0.995 ? ' (crowded)' : ''}${isTouch ? '' : ' · X digs it up'}`;
-    bar.innerHTML = `<b>${f.name}</b>${status}${mine}${isTouch ? '' : '<br>click plants · P menu · Q done'}`;
+    const mine = !look ? '' : look.garden ? `<br>here: ${nameOf(look.k)}, the garden's own · dig it up and the spot is free` : `<br>yours here: ${nameOf(look.k)} · ${look.age < 0.1 ? 'just planted' : look.age.toFixed(1) + ' years'} · ${pct(look.size)} of full size${look.crowd < 0.995 ? ' (crowded)' : ''}`;
+    bar.innerHTML = `<b>${f.name}</b>${status}${mine}`;
   }
   function plantHere(s = spot) {
     if (!armed || !s) return false;
