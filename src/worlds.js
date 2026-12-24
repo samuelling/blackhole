@@ -181,7 +181,12 @@ export function createWorlds(o) {
     try { await navigator.clipboard.writeText(url); o.hint('link to your garden copied · anyone with it can open and change your garden, so keep it to yourself', 7000); }
     catch (e) { prompt('Your garden\'s link (keep it to yourself: anyone with it can change your garden):', url); }
   }
-  return { init, tick, roomGarden, newCode, earlier, exportFile, importFile, copyLink,
+  /** Your garden's link, as a query for this page (homescreen.js), with the garden saved online as it stands now, so that what the link opens is all there. '' if it is not online at all. */
+  async function link() {
+    try { await saveSolo(!me || !me.savedAt); } catch (e) { nextAt = performance.now() + 5000; if (!me || !me.savedAt) throw e; }   // (an earlier save is there to open; the rest follows)
+    return me && me.savedAt ? `garden=${me.id}.${me.key}` : '';
+  }
+  return { init, tick, roomGarden, newCode, earlier, exportFile, importFile, copyLink, link,
     get status() { return status; }, get id() { return me && me.id; },
     saveNow: () => { nextAt = 0; return tick(); } };
 }

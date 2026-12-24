@@ -25,25 +25,34 @@ import { createVoiceFx, playThrough } from './voicefx.js';
 const TUTORIALS = [
   { id: 'walk', title: 'getting about', steps: [
     { pad: 'Look around: the right stick. Turn right round.',
-      say: 'Look around: move the mouse (on a touch screen, drag on the right). Turn right round.', done: (s, a) => a.turn > 5 },
+      touch: 'Look around: drag with your right thumb, anywhere on the right. Turn right round.',
+      say: 'Look around: move the mouse. Turn right round.', done: (s, a) => a.turn > 5 },
     { pad: 'Now walk: the left stick. Ten steps or so. A lean strolls; all the way over runs.',
-      say: 'Now walk: W A S D or the arrows (or drag on the left). Ten steps or so. Shift runs.', done: (s, a) => a.walked > 10 },
+      touch: 'Now walk: your left thumb, anywhere on the left. Ten steps or so. Push further and you run.',
+      say: 'Now walk: W A S D or the arrows. Ten steps or so. Shift runs.', done: (s, a) => a.walked > 10 },
     { pad: 'Jump: {X}. Gravity here is a bit under half of Earth’s, so it’s a good one.',
+      touch: 'Jump: the big button by your right thumb. Gravity here is a bit under half of Earth’s, so it’s a good one.',
       say: 'Jump: Space. Gravity here is a bit under half of Earth’s, so it’s a good one.', done: s => s.jumpY > 0.4 },
     { pad: 'See yourself from outside: {SELF}.',
+      touch: 'See yourself from outside: open the menu, top left, and tap “see yourself”.',
       say: 'See yourself from outside: Shift+V.', done: s => s.selfView },
     { pad: 'That’s you. The same again to come back behind your eyes.',
+      touch: 'That’s you. “My own eyes”, top right, brings you back behind them.',
       say: 'That’s you. Shift+V again to come back behind your eyes.', done: s => !s.selfView },
     { pad: 'That’s getting about, brody. {OPT} shows every control, any time.',
+      touch: 'That’s getting about, brody. “Controls” in the menu shows the lot, any time.',
       say: 'That’s getting about, brody. ? shows every control, any time.', end: true } ] },
   { id: 'plant', title: 'planting', steps: [
     { pad: 'Open the plant list: {DOWN}. The d-pad is your tool belt, brody.',
-      say: 'Open the plant list: P (or “plant” on the rail).', done: s => s.planterOpen },
+      touch: 'Open the plant list: the menu, top left, then “plant”.',
+      say: 'Open the plant list: P.', done: s => s.planterOpen },
     { pad: 'Pick a plant: the d-pad goes up and down the list and across its kinds, and {X} takes the one lit. Trees are at the end, giants too.',
       say: 'Pick a plant. Trees are at the end, giants too.', done: s => s.planterArmed },
     { pad: 'Now put the ring where you want it and pull {R2}.',
-      say: 'Now click the ground where you want it (tap, on a touch screen).', done: (s, a) => s.planted > a.planted0 },
+      touch: 'Now tap the ground where you want it. (Or look at the place, and tap “plant”.)',
+      say: 'Now click the ground where you want it.', done: (s, a) => s.planted > a.planted0 },
     { pad: 'It grows on the garden’s own seasons. To dig one up, look at it and press {SQ}. {DOWN} puts the trowel down.',
+      touch: 'It grows on the garden’s own seasons. To dig one up, look at it and tap “dig up”. “Done planting”, top right, puts the trowel down.',
       say: 'It grows on the garden’s own seasons. To dig one up, look at it and press X. Q puts the trowel down.', done: s => !s.planterArmed && !s.planterOpen },
     { say: 'Nice one, brody. Your trees turn up in my glass too: look.', end: true } ] },
   // the wall: taught at the stepped end of the wall the garden comes with, where every stage of a wall is on show at once.
@@ -51,76 +60,103 @@ const TUTORIALS = [
   { id: 'wall', title: 'the dry stone wall', steps: [
     { pad: s => s.rack ? 'Somebody began a wall, brody: just east of the gate, three stints stand and then it steps down to the footings. Walk to the stepped end and press {LEFT} to take it up. (Any pegged stint will do, if you’d rather start fresh.)'
         : 'The wall line is pegged out in stints. Walk to one (look for the pegs and string) and press {LEFT} to begin it.',
+      touch: s => s.rack ? 'Somebody began a wall, brody: just east of the gate, three lengths stand and then it steps down to the footings. Walk to the stepped end and tap “carry on this wall”. (Any pegged length will do, if you’d rather start fresh.)'
+        : 'The wall line is pegged out in lengths. Walk to one (look for the pegs and string) and tap “build this length of wall”.',
       say: s => s.rack ? 'Somebody began a wall, brody: just east of the gate, three stints stand and then it steps down to the footings. Walk to the stepped end and press B to take it up. (Any pegged stint will do, if you’d rather start fresh.)'
         : 'The wall line is pegged out in stints. Walk to one (look for the pegs and string) and press B to begin it.', done: s => s.wallBusy && !s.wallFree },
     { pad: 'A wall is five things, brody: big footings on the ground, two faces of stone going up, small hearting packed between them, long throughs tying the faces together half way up, and copes along the top. Now lift a stone: put the cross-hair on one in the pile and pull {R2}.',
+      touch: 'A wall is five things, brody: big footings on the ground, two faces of stone going up, small hearting packed between them, long throughs tying the faces together half way up, and copes along the top. Now lift a stone: tap one in the pile.',
       say: 'A wall is five things, brody: big footings on the ground, two faces of stone going up, small hearting packed between them, long throughs tying the faces together half way up, and copes along the top. Now lift a stone: put the cross on one in the pile and click.', done: s => s.holding },
     { pad: 'It hangs in your beam, where you look. {UP} sends it farther, {DOWN} brings it nearer. Try it.',
+      touch: 'It hangs in your beam, where you look. “Far” and “near” move it, or spread two fingers to bring it in. Try it.',
       say: 'It hangs in your beam, where you look. The wheel (or − and =) brings it nearer or sends it farther. Try it.', done: (s, a) => s.holding && Math.abs(s.wall.dist - a.at.wall.dist) > 0.25 },
     { pad: '{L1} and {R1} turn it an eighth of a turn. {LEFT} tips it, {RIGHT} rolls it (hold {L2} for small turns). {R3} lays its length into the wall, which is how a waller sets every stone: length in, not along. Turn it.',
+      touch: 'The round pad turns it (left and right) and tips it (up and down). “Length in” lays its length into the wall, which is how a waller sets every stone: length in, not along. Turn it.',
       say: 'Q and E turn it an eighth of a turn. R tips it, V rolls it (hold Shift for small turns). T lays its length into the wall, which is how a waller sets every stone: length in, not along. Turn it.', done: (s, a) => s.wall.turns > a.at.wall.turns },
     { pad: 'Hang it just over the place it’s to go: the ring shows what is straight below it. Pull {R2}, and the suit sets it down gently.',
+      touch: 'Hang it just over the place it’s to go: the ring shows what is straight below it. Tap “set down”, and the suit lowers it gently.',
       say: 'Hang it just over the place it’s to go: the ring shows what is straight below it. Click, and the suit sets it down gently.', done: (s, a) => s.wall.sets > a.at.wall.sets },
     { say: 'One over two, two over one, brody: every stone sits across the joint beneath it, and its face comes to the string, no farther. Set two more.', done: (s, a) => s.wall.sets > a.at.wall.sets + 1 },
     { pad: 'Now the middle. Point at the gap between the two faces and press {SQ}: a handful of hearting pours in. Pack it as you go up; it’s what holds the faces.',
+      touch: 'Now the middle. Look at the gap between the two faces and tap “hearting”: a handful pours in. Pack it as you go up; it’s what holds the faces.',
       say: 'Now the middle. Point at the gap between the two faces and press H: a handful of hearting pours in. Pack it as you go up; it’s what holds the faces.', done: (s, a) => s.wall.pours > a.at.wall.pours },
     { say: 'Throughs. They’re the long stones at the back of the pile. Half way up the wall, lay one right across, so it ties one face to the other. Lift one and set it across.', done: (s, a) => !s.holding && a.lastHeld === 'through' && s.wall.sets > a.at.wall.sets },
     { pad: 'Copes finish a wall: thin slabs stood on edge along the top, like books on a shelf. Lift one, hold {L2} and press {R3} to stand it on edge, and set it where the wall is at its full height.',
+      touch: 'Copes finish a wall: thin slabs stood on edge along the top, like books on a shelf. Lift one, stand it up with ⋯ and “on edge”, and set it where the wall is at its full height.',
       say: 'Copes finish a wall: thin slabs stood on edge along the top, like books on a shelf. Lift one, press C to stand it on edge, and set it where the wall is at its full height.', done: (s, a) => !s.holding && a.lastHeld === 'cope' && s.wall.sets > a.at.wall.sets },
     { pad: 'The console on your forearm reads the wall as you build. {L2} with {TR} takes back your last move; {TR} alone brings more stone. When you’ve had enough, {O} puts the stint by, just as it stands. ({L2} with {O}, twice, would finish it for good.)',
+      touch: 'The console on your forearm reads the wall as you build. “Undo” takes back your last move, and ⋯ has more stone. When you’ve had enough, “put away”, top right, leaves it just as it stands. (“Finish”, under ⋯, tapped twice, would finish it for good.)',
       say: 'The console on your forearm reads the wall as you build: footings, height, hearting, throughs, copes, and any joints that run. Backspace takes back your last move; N brings more stone. When you’ve had enough, P puts the stint by, just as it stands. (Enter, twice, would finish it for good.)', done: s => !s.wallBusy },
     { pad: 'That’s dry stone walling, brody. It keeps: press {LEFT} there any time and carry on. Only eighty-odd stints to go.',
+      touch: 'That’s dry stone walling, brody. It keeps: walk back to it any time and carry on. Only eighty-odd lengths to go.',
       say: 'That’s dry stone walling, brody. It keeps: press B there any time and carry on. Only eighty-odd stints to go.', end: true } ] },
   { id: 'free', title: 'free builds', steps: [
     { pad: 'Away from the wall line, press {LEFT} to start a free build where you stand.',
+      touch: 'Away from the wall line, open the menu and tap “build”: a free build starts where you stand.',
       say: 'Away from the wall line, press B to start a free build where you stand.', done: s => s.wallBusy && s.wallFree },
     { pad: 'Look at a stone in the heaps (or the junk) and pull {R2} to lift it. It hangs where you look: {UP} sends it farther, {DOWN} brings it nearer.',
+      touch: 'Tap a stone in the heaps (or the junk) to lift it. It hangs where you look: “far” and “near” move it, the round pad turns it, or use two fingers.',
       say: 'Click a stone in the heaps (or the junk) to lift it. It hangs where you look: the wheel brings it nearer or sends it farther.', done: s => s.holding },
     { pad: 'Bring it near another piece and press {SQ}: it sticks where the green line shows. Shake it hard and it comes apart.',
+      touch: 'Bring it near another piece and tap “stick”: it sticks where the green line shows. Shake it hard and it comes apart.',
       say: 'Bring it near another piece and press J: it sticks where the green line shows. Shake it hard and it comes apart.', done: s => !s.holding },
     { pad: '{O} puts the build away. That’s free building.',
+      touch: '“Put away”, top right, keeps the build as it stands. That’s free building.',
       say: 'P puts the build away. That’s free building.', done: s => !s.wallBusy },
     { say: 'Build anything, brody. Gates are nice.', end: true } ] },
   { id: 'climb', title: 'climbing trees', steps: [
     { say: 'Walk straight into a tree trunk and keep walking.', done: s => s.climbH != null },
     { pad: 'The left stick: up climbs, down goes down, left and right go round. Climb a couple of metres.',
+      touch: 'The stick: up climbs, down goes down, left and right go round. Climb a couple of metres.',
       say: 'W climbs, S goes down, A and D go round. Climb a couple of metres.', done: s => s.climbH != null && s.climbH > 2 },
     { pad: '{X} lets go. (Gently does it.)',
+      touch: '“Let go” lets go. (Gently does it.)',
       say: 'Space lets go. (Gently does it.)', done: s => s.climbH == null },
     { say: 'That’s climbing, brody. From the top of a giant you can see the whole bubble.', end: true } ] },
   { id: 'guns', title: 'guns', steps: [
     { pad: 'There’s a crate of guns just inside the gate. Walk up to it and press {UP}.',
+      touch: 'There’s a crate of guns just inside the gate. Walk up to it and look in: tap the one it offers you.',
       say: 'There’s a crate of guns just inside the gate. Walk up to it and press Q.', done: s => s.armed },
     { pad: 'Pull {R2} to fire (hold it, for the automatics). Not at the flowers, brody.',
+      touch: 'Hold “fire”, and slide your thumb to aim as you go. Not at the flowers, brody.',
       say: 'Click to fire (hold it, for the automatics). Not at the flowers, brody.', done: (s, a) => s.fired > a.fired0 },
     { pad: 'Hold {L2} to aim down the sight.',
+      touch: 'Tap “aim” to look down the sight. Tap it again to lower it.',
       say: 'Hold the right button to aim down the sight.', done: s => s.aiming > 0.8 },
     { pad: '{SQ} reloads.',
+      touch: 'Now “reload”.',
       say: 'R reloads.', done: s => s.reloading },
     { pad: '{UP} puts it away; {TR} puts it down.',
+      touch: '“Put away”, top right. (Keep your finger on it, and you leave the gun on the ground.)',
       say: 'Q puts it away; Shift+Q puts it down.', done: s => !s.armed },
     { say: 'In a room you can shoot each other. If you’d rather not be, Settings → Garden.', end: true } ] },
   { id: 'stars', title: 'star navigation', steps: [
     { pad: 'The ship lost its nav, brody, but the sky up there is the real one. First you need a sextant: the Shred Hole fabricates them (the Instruments shelf). One lands by the junk heap; press {RIGHT} to pick it up.',
+      touch: 'The ship lost its nav, brody, but the sky up there is the real one. First you need a sextant: the Shred Hole fabricates them (the Instruments shelf). One lands by the junk heap; walk up to it and tap “pick up the sextant”.',
       say: 'The ship lost its nav, brody, but the sky up there is the real one. First you need a sextant: the Shred Hole fabricates them (the Instruments shelf). One lands by the junk heap; press N to pick it up.', done: s => s.sextant },
     { pad: 'It only works on a clear night (hold {L1} and press {CREATE} for night). Press {RIGHT} to take it out.',
+      touch: 'It only works on a clear night (the time of day is in the menu). Take it out: the menu, then “sextant”.',
       say: 'It only works on a clear night (T makes it night). Press N to take it out.', done: s => s.sextantOut },
     { say: 'Down here the stars swim in the haze. Climb a tall tree: walk into the trunk and keep walking. The higher the better: fifteen metres is plenty. (Or skip this step and shoot from the ground: it’ll just be rougher.)', done: s => s.sextantOut && (s.climbH || 0) > 7 },
     { pad: 'Find a named star, hold {L2} to put the sextant to your eye, and lay the cross-hair on it.',
+      touch: 'Find a named star, tap “raise” to put the sextant to your eye, and lay the cross on it.',
       say: 'Find a named star, hold the right button (or L) to put the sextant to your eye, and lay the cross on it.', done: s => s.scope > 0.8 },
     { pad: 'Wait for the bubble to settle in its ring, then pull {R2}. That’s one sight.',
+      touch: 'Wait for the bubble to settle in its ring, then tap “sight”. That’s one.',
       say: 'Wait for the bubble to settle in its ring, then click (or K). That’s one sight.', done: (s, a) => s.sights > (a.sights0 || 0) },
     { say: 'Now two more, brody: different stars, far apart round the sky. A third of the way round from each other is ideal.', done: s => s.sightStars >= 3 },
     { pad: 'Press {SQ} to work the fix. Every star draws one line you must be on; where the lines cross is where we are.',
+      touch: 'Tap “fix” to work it out. Every star draws one line you must be on; where the lines cross is where we are.',
       say: 'Press R to work the fix. Every star draws one line you must be on; where the lines cross is where we are.', done: (s, a) => s.navFixes > (a.fixes0 || 0) },
     { say: 'That’s celestial navigation, brody: the first piece of our nav, back. Higher up and more stars makes it tighter.', end: true } ] },
 ];
 const TUT = Object.fromEntries(TUTORIALS.map(t => [t.id, t]));
+// On a touch screen a step's `touch` line is said in place of `say`: the same lesson in the words on the screen's buttons (touchui.js).
 // With a controller in the hand a step's `pad` line is said in place of `say`: the same lesson in its buttons. {X} {O} {SQ} {TR} and the
 // rest are the buttons by their names on that controller (s.pad.n, from gamepad.js), so an Xbox pad hears A B X Y; {UP} is the d-pad's up.
 const BTN = { X: 0, O: 1, SQ: 2, TR: 3, L1: 4, R1: 5, L2: 6, R2: 7, CREATE: 8, OPT: 9, L3: 10, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 function lineOf(st, s) {
-  const p = s.pad && st.pad, v = p || st.say, text = typeof v === 'function' ? v(s) : v; if (!p) return text;
+  const p = s.pad && st.pad, v = p || (s.touch && st.touch) || st.say, text = typeof v === 'function' ? v(s) : v; if (!p) return text;
   const n = s.pad.n; return text.replace(/\{([A-Z0-9]+)\}/g, (m, k) => k === 'SELF' ? (s.pad.ps ? 'press the touch pad down' : `hold ${n[4]} and press ${n[11]}`) : n[BTN[k]] || m);
 }
 /** A line as it should be spoken: the buttons' signs by name (a voice makes nothing of ✕), and no brackets. */
@@ -229,7 +265,7 @@ export function createSphere(o) {
   function takeOffer() { const b = offerFirst; if (!b || bubFixed || bubT <= 0 || !b.isConnected) return false; offerFirst = null; b.click(); return true; }
   function homeChips() { setChips([['teach me…', () => setChips(TUTORIALS.map(t => [t.title, () => startTutorial(t.id)]).concat([['back', homeChips]]))], ['I’m bored', () => hear('I’m bored')], [quiet ? 'chat again' : 'hush for now', () => { quiet = !quiet; say(quiet ? 'Okay brody, I’ll keep it down. I’m here if you want me.' : 'Brody! Missed you.'); homeChips(); }]].concat(tut ? [['stop the lesson', () => stopTutorial()]] : [])); }
   let isOpen = false;
-  function open() { if (!o.on()) return; isOpen = true; panel.classList.add('open'); if (document.pointerLockElement) document.exitPointerLock(); homeChips(); sub.textContent = online === false && !(o.ownKey && o.ownKey()) ? 'written lines' : ''; setTimeout(() => input.focus(), 30); if (!log.children.length) line(`Yo! I’m ${PIP}. Ask me anything about the garden, or how to do stuff. Or just chat, brody.`); }
+  function open() { if (!o.on()) return; isOpen = true; panel.classList.add('open'); if (document.pointerLockElement) document.exitPointerLock(); homeChips(); sub.textContent = online === false && !(o.ownKey && o.ownKey()) ? 'written lines' : ''; if (!o.isTouch) setTimeout(() => input.focus(), 30);   /* (by touch the keyboard waits until it is wanted: it covers half a phone) */  if (!log.children.length) line(`Yo! I’m ${PIP}. Ask me anything about the garden, or how to do stuff. Or just chat, brody.`); }
   function close() { isOpen = false; panel.classList.remove('open'); input.blur(); }
 
   // the bubble: a line, gone after a while (longer for longer lines); a lesson's step stays until it's done
@@ -331,6 +367,7 @@ export function createSphere(o) {
     bits.push(`doing: ${doing.join(', ') || 'walking about'}`);
     bits.push(s.inRoom ? `in a room with ${s.others} other${s.others === 1 ? '' : 's'}` : 'alone in their own garden');
     if (s.pad) bits.push(`playing with a ${s.pad.ps ? 'PlayStation' : 'Xbox'} controller: name its buttons, not keys`);
+    if (s.touch) bits.push('playing on a phone or tablet: name the buttons on its screen, not keys');
     bits.push(`plants they've planted: ${s.planted}`); if (tut) bits.push(`in the lesson: ${tut.T.title}, step ${tut.i + 1}`);
     return bits.join('; ').slice(0, 600);
   }
@@ -350,6 +387,7 @@ export function createSphere(o) {
     if (voiceAt) voiceAt.move(root.position.x, root.position.y, root.position.z);
     // where it floats: at your left shoulder, a little ahead, in view; out of you when you're seen from outside
     if (s.selfView || s.down) tgt.set(s.x + Math.cos(s.yaw) * -0.7, s.gy + 2.0, s.z - Math.sin(s.yaw) * -0.7);
+    else if (o.isTouch) { const w = 1.15 * Math.tan(camera.fov * Math.PI / 360) * camera.aspect; tgt.set(-Math.max(0.5, 0.45 * w), camera.aspect > 1.8 ? -0.02 : -0.18, -1.15).applyQuaternion(camera.quaternion).add(camera.position); }   // (a phone on its side is wide: he keeps out of the middle of it, and off the thumb)
     else tgt.set(-0.5, -0.18, -1.15).applyQuaternion(camera.quaternion).add(camera.position);
     tgt.y += Math.sin(t * 1.3) * 0.03;
     if (!placed || pos.distanceTo(tgt) > 4) { pos.copy(tgt); placed = true; } else pos.lerp(tgt, 1 - Math.exp(-dt * 3.2));   // (far off, after a jump or the space view: just there)
@@ -379,7 +417,7 @@ export function createSphere(o) {
     // out in the space view (the game starts there) or in the film, it keeps quiet: hello waits until you have landed and looked about
     if (s.away) { landedT = 0; if (!bubFixed && bubT > 0) { bubT = 0; bub.style.opacity = 0; } return; }
     landedT += dt;
-    if (!greeted && landedT > 6) { greeted = true; try { localStorage.setItem('gd.pip.hello', '1'); } catch (e) {} say(s.pad ? `Yo brody! I’m ${PIP}: the garden, only small. Press ${s.pad.n[3]} and I can teach you stuff.` : `Yo brody! I’m ${PIP}: the garden, only small. Press I to talk to me, or I can teach you stuff.`, { offer: [['teach me', () => { open(); setChips(TUTORIALS.map(t => [t.title, () => startTutorial(t.id)]).concat([['back', homeChips]])); }], ['later', () => { bubT = 0.3; }]] }); chatAt = t + 150; return; }
+    if (!greeted && landedT > 6) { greeted = true; try { localStorage.setItem('gd.pip.hello', '1'); } catch (e) {} say(s.pad ? `Yo brody! I’m ${PIP}: the garden, only small. Press ${s.pad.n[3]} and I can teach you stuff.` : `Yo brody! I’m ${PIP}: the garden, only small. ${s.touch ? 'Tap me' : 'Press I'} to talk to me, or I can teach you stuff.`, { offer: [['teach me', () => { open(); setChips(TUTORIALS.map(t => [t.title, () => startTutorial(t.id)]).concat([['back', homeChips]])); }], ['later', () => { bubT = 0.3; }]] }); chatAt = t + 150; return; }
     if (!wallOffered && greeted && ((s.wallBusy && !s.wallFree) || (s.rack && !s.wallBusy && !s.busy && Math.hypot(s.rack.x - s.x, s.rack.z - s.z) < 7))) {
       wallOffered = true; try { localStorage.setItem('gd.pip.wall', '1'); } catch (e) {}
       say(s.wallBusy ? 'First time on the wall, brody? I can walk you through it, a stone at a time.' : 'Somebody left this wall half built, brody. Want to learn how to carry it on?', { offer: [['yes, show me', () => startTutorial('wall')], ['not now', () => { bubT = 0.3; }]] });
@@ -394,7 +432,9 @@ export function createSphere(o) {
   const btn = document.createElement('button'); btn.textContent = PIP.toLowerCase(); btn.title = `${PIP} (I)`; btn.addEventListener('click', e => { e.stopPropagation(); isOpen ? close() : open(); });
   const bar = document.getElementById('btns'); if (bar) bar.insertBefore(btn, document.getElementById('bSettings'));
   return {
-    update, open, close, say, hear, startTutorial, stopTutorial, panelKey, takeOffer,
+    update, open, close, say, hear,
+    /** Is he under this point of the screen? (a finger on him: main.js) */
+    at(x, y) { if (!root.visible) return false; const c = camera.position.distanceTo(root.position); _v.copy(root.position).project(camera); if (_v.z > 1) return false; const r = R / Math.max(c, 0.3) * innerHeight / 2 * camera.projectionMatrix.elements[5]; return Math.hypot((_v.x * 0.5 + 0.5) * innerWidth - x, (0.5 - _v.y * 0.5) * innerHeight - y) < r; }, startTutorial, stopTutorial, panelKey, takeOffer,
     get isOpen() { return isOpen; }, get lesson() { return tut ? { id: tut.T.id, step: tut.i } : null; }, tutorials: TUTORIALS.map(t => [t.id, t.title]), context, root, set visibleButton(v) { btn.style.display = v ? '' : 'none'; },
   };
 }

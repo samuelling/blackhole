@@ -87,7 +87,8 @@ function stoneAt(type, cls, seed, detail) {
   try { return generateStone(type, cls, seed); } finally { S.detail = d0; perf.lite = l0; }
 }
 
-export function createWalling({ scene, camera, U, patchFrag, garden, junk = null, lite = false, starter = true, hint = () => {}, onChange = () => {}, onTurn = () => {} }) {
+export function createWalling({ scene, camera, U, patchFrag, garden, junk = null, lite = false, starter = true, isTouch = false, hint = () => {}, onChange = () => {}, onTurn = () => {} }) {
+  const say = (touch, keys) => isTouch ? touch : keys;   // a hint, in the words of the screen's buttons (touchui.js) or in keys
   perf.lite = !!lite;
   // the stone shader takes the garden's light, weather and voids (see makePatcher.fragOnly)
   hooks.post = (sh, mat) => {
@@ -451,8 +452,8 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     if (s.free) U.uWork.value.set(s.x, s.z, Math.cos(s.yaw), Math.sin(s.yaw)); else U.uWork.value.set(s.x, s.z, Math.cos(s.yaw), Math.sin(s.yaw));
     A.total = Math.max(1, A.queue.length); s.state = 'active'; drawMarkers(); blockFree(); onChange();
     netSend({ b: 'open', s: s.id, site: siteInfo(s), type });
-    if (s.free) hint(saved ? 'back at your free build · lift from the heaps, the junk, or N for a pile of stone' : 'a free build, here · point at any stone in a heap or the junk and click to lift it · N brings a pile of stone · P puts it away', 7000);
-    else if (reopen) hint(`stint ${s.id + 1}, opened again · it is bedded in: lift what has nothing resting on it, copes first · P puts it away, Enter twice finishes it as it then stands`, 9000);
+    if (s.free) hint(saved ? say('back at your free build', 'back at your free build · lift from the heaps, the junk, or N for a pile of stone') : say('a free build, here · tap any stone in a heap, or the junk, to lift it · ⋯ brings a pile of stone', 'a free build, here · point at any stone in a heap or the junk and click to lift it · N brings a pile of stone · P puts it away'), 7000);
+    else if (reopen) hint(`stint ${s.id + 1}, opened again · it is bedded in: lift what has nothing resting on it, copes first${say('', ' · P puts it away, Enter twice finishes it as it then stands')}`, 9000);
     else hint(`stint ${s.id + 1} of ${stints.length} · ${STONE_TYPES[type].name} · your suit is bringing stone from the heaps`, 6000);
     return true;
   }
@@ -460,7 +461,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   async function begin(px, pz, yaw) {
     const st = nearest(px, pz, ['todo', 'paused', 'remote', 'done']);
     if (st && st.state === 'done') {   // a finished stint opens again, to be taken down (or mended): asked twice, as finishing is
-      if (takeDown.id !== st.id || nowT - takeDown.t > 7) { takeDown = { id: st.id, t: nowT }; hint('this stint is finished · B again to open it: it comes down from the top, copes first', 7000); return false; }
+      if (takeDown.id !== st.id || nowT - takeDown.t > 7) { takeDown = { id: st.id, t: nowT }; hint(say('this length is finished · “build” once more opens it: it comes down from the top, copes first', 'this stint is finished · B again to open it: it comes down from the top, copes first'), 7000); return false; }
       takeDown = { id: -1, t: 0 }; return start(st);
     }
     if (st) return start(st);
@@ -547,16 +548,16 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   }
   function glueKey(shift) {
     if (!A) return;
-    if (!A.s.free) { hint('a dry stone wall takes no glue · glue is for free builds (B away from the wall line)', 4000); return; }
+    if (!A.s.free) { hint(say('a dry stone wall takes no glue · glue is for free builds, away from the wall line', 'a dry stone wall takes no glue · glue is for free builds (B away from the wall line)'), 4000); return; }
     const st = held || (hover && !hover.ext && A.stones.includes(hover) ? hover : null);
-    if (!st) { hint('hold a piece against another, or look at one, and J glues them', 3500); return; }
+    if (!st) { hint(say('hold a piece against another, or look at one, to glue them', 'hold a piece against another, or look at one, and J glues them'), 3500); return; }
     act();
     if (shift) { const n = unglue(st); if (n) netSend({ b: 'ug', s: A.s.id, u: st.uid }); if (held === st) for (const x of A.stones) if (x !== st) x.body.setGravityScale(1, true); hint(n ? `unglued from ${n} piece${n === 1 ? '' : 's'}` : 'nothing is glued to it', 2200); onChange(); return; }
     const parts = touchingStones(st);
-    if (!parts.length) { hint('press it against another piece first, then J glues them', 3200); return; }
+    if (!parts.length) { hint(say('press it against another piece first', 'press it against another piece first, then J glues them'), 3200); return; }
     let n = 0; for (const [o, P] of parts) if (joinStones(st, o, P)) { n++; netSend({ b: 'gl', s: A.s.id, a: st.uid, c: o.uid, p: [r3(P.x), r3(P.y), r3(P.z)] }); }
     if (held === st) drop(true);   // it holds by its glue now
-    hint(n ? `glued to ${n} piece${n === 1 ? '' : 's'} · lift any one and the rest come too · Shift+J unglues` : 'already glued there', 3500); onChange();
+    hint(n ? `glued to ${n} piece${n === 1 ? '' : 's'} · lift any one and the rest come too${say('', ' · Shift+J unglues')}` : 'already glued there', 3500); onChange();
   }
   function dropFree(s) { free.sites = free.sites.filter(f => f.id !== s.id); const i = freeSites.indexOf(s); if (i >= 0) freeSites.splice(i, 1); persist(); }
   function giveBack(st) {   // a stone taken from a heap goes back to its place there
@@ -567,9 +568,9 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   /** Fix what stands in the wall; the rest of the pile goes back. */
   function finish() {
     if (!A || A.queue.length) return false; if (held) drop(true);
-    if (A.s.free) { const n = A.stones.length; pause(); hint(n ? `kept: ${n} stone${n === 1 ? '' : 's'} as you set them · B here to carry on` : 'nothing set here, so nothing kept', 6000); return true; }
+    if (A.s.free) { const n = A.stones.length; pause(); hint(n ? `kept: ${n} stone${n === 1 ? '' : 's'} as you set them${say('', ' · B here to carry on')}` : 'nothing set here, so nothing kept', 6000); return true; }
     const s = A.s, res = read(), inWall = res.stones.map(i => i.s);
-    if (inWall.length < 8) { hint('nothing much stands in the wall yet · Backspace on a held stone undoes, P puts the stint away for later', 6000); return false; }
+    if (inWall.length < 8) { hint(say('nothing much stands in the wall yet · “put away” keeps it for later', 'nothing much stands in the wall yet · Backspace on a held stone undoes, P puts the stint away for later'), 6000); return false; }
     for (const st of A.stones) if (!inWall.includes(st)) giveBack(st);
     const list = snapshot(inWall), type = A.type; store.done[s.id] = { type, stones: list, height: Math.round(res.height * 100) / 100, t: Date.now() }; delete store.paused[s.id]; persist();
     netSend({ b: 'rec', s: s.id, state: 'done', rec: store.done[s.id] }); at(s.id).clear();
@@ -582,7 +583,9 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
 
   // ---------------------------------------------------------------- pointing, lifting, turning, setting
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3(), _n = new THREE.Vector3();
-  function ray() { camera.getWorldPosition(_o); camera.getWorldDirection(_d); _o.applyMatrix4(A.inv); _d.transformDirection(A.inv); return { o: _o, d: _d }; }
+  let finger = null;   // a finger's line of sight, for the moment it points (pointAt): otherwise it is the middle of the view that does
+  const sight = v => finger ? v.copy(finger) : camera.getWorldDirection(v);
+  function ray() { camera.getWorldPosition(_o); sight(_d); _o.applyMatrix4(A.inv); _d.transformDirection(A.inv); return { o: _o, d: _d }; }
   function cast(exclude) {
     const { o, d } = ray(), w = A.physics.world;
     const hit = w.castRayAndGetNormal(new RAPIER.Ray(o, d), REACH, true, undefined, undefined, undefined, exclude || undefined);
@@ -624,7 +627,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   }
   const _wo = new THREE.Vector3(), _wd = new THREE.Vector3();
   function pickExt(maxT) {   // the nearest heap or junk stone along your line of sight (and, with nothing open, a stone of a site put away)
-    camera.getWorldPosition(_wo); camera.getWorldDirection(_wd);
+    camera.getWorldPosition(_wo); sight(_wd);
     const a = pickHeap(_wo, _wd, maxT), b = junk ? junk.pick(_wo, _wd, a ? a.t : maxT) : null, c = A ? null : pickBuilt(_wo, _wd, b ? b.t : a ? a.t : maxT);
     return c ? c : b ? { ext: 'junk', id: b.id, t: b.t } : a ? { ext: 'heap', hi: a.hi, idx: a.idx, t: a.t } : null;
   }
@@ -801,7 +804,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
   }
   function stickHeld() {
     const g = glueTo || glueCandidate(held);
-    if (!g) { hint('bring it near another piece (a green line shows where they would meet), then J sticks them', 3500); return; }
+    if (!g) { hint('bring it near another piece (a green line shows where they would meet), then ' + say('“stick”', 'J sticks them'), 3500); return; }
     const dx = g.p2.x - g.p1.x, dy = g.p2.y - g.p1.y, dz = g.p2.z - g.p1.z, L = Math.hypot(dx, dy, dz), k = L > 0.004 ? (L - 0.002) / L : 0;
     const grp = groupOf(held);
     for (const m of grp) { const t = m.body.translation(); m.body.setTranslation({ x: t.x + dx * k, y: t.y + dy * k, z: t.z + dz * k }, true); m.body.setLinvel({ x: 0, y: 0, z: 0 }, true); m.body.setAngvel({ x: 0, y: 0, z: 0 }, true); }
@@ -809,7 +812,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     if (joinStones(g.a, g.b, g.p2)) netSend({ b: 'gl', s: A.s.id, a: g.a.uid, c: g.b.uid, p: [r3(g.p2.x), r3(g.p2.y), r3(g.p2.z)] });
     for (const x of groupOf(held)) { x.body.setGravityScale(0, true); x.body.wakeUp(); }   // what it stuck to comes up with it
     glueTo = null; showGlue(null); act(); onChange();
-    hint(`stuck · ${groupOf(held).size} pieces in hand · shake to pull them apart · click lets go`, 3000);
+    hint(`stuck · ${groupOf(held).size} pieces in hand · shake to pull them apart${say('', ' · click lets go')}`, 3000);
   }
   function shakeApart() {
     const grp = [...groupOf(held)]; let n = 0;
@@ -1097,7 +1100,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
       return;
     }
     // delivery: a few stones a frame until the pile is all there
-    if (A.queue.length) { act(); const t0 = performance.now(); while (A.queue.length && performance.now() - t0 < 7) { const [cls, seed, x, z, yaw, o] = A.queue.shift(); addStone(cls, seed, x, z, yaw, o); } if (!A.queue.length) { onChange(); hint('the pile is here · point at a stone and click to lift it · it hangs where you look: the wheel brings it nearer or sends it farther', 7000); } }
+    if (A.queue.length) { act(); const t0 = performance.now(); while (A.queue.length && performance.now() - t0 < 7) { const [cls, seed, x, z, yaw, o] = A.queue.shift(); addStone(cls, seed, x, z, yaw, o); } if (!A.queue.length) { onChange(); hint(say('the pile is here · tap a stone to lift it, and it hangs where you look · two fingers turn it and bring it nearer', 'the pile is here · point at a stone and click to lift it · it hangs where you look: the wheel brings it nearer or sends it farther'), 7000); } }
     A.physics.step(dt, h => steer(h));
     netTick();
     for (const st of A.stones) { if (st !== held && st.body.isSleeping()) continue; const p = st.body.translation(), r = st.body.rotation(); st.mesh.position.set(p.x, p.y, p.z); st.mesh.quaternion.set(r.x, r.y, r.z, r.w); if (p.y < -3) { st.body.setTranslation({ x: 0, y: 0.5, z: 3 }, true); st.body.setLinvel({ x: 0, y: 0, z: 0 }, true); } }
@@ -1114,6 +1117,15 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     else beam.visible = false;
     if (t - notesAt > 1.2 && !A.queue.length) { notesAt = t; A.notes = read(); onChange(); }
     if (Math.hypot(A.s.x - px, A.s.z - pz) > 40) { hint('you have walked away from your stint · it is put by until you come back', 6000); pause(); }
+  }
+  /** A finger on the screen, along dir (a direction in the world): the stone there is pointed at, as if you had looked at it. False if there is none. */
+  function pointAt(dir) {
+    if (held || (A ? A.queue.length : !idleOn)) return false; finger = dir;
+    try {
+      if (!A) { const h = pickExt(REACH); if (h) { idleHover = h; showGhost(h); } return !!h; }
+      const hit = cast(null), { o } = ray(), x = pickExt(Math.min(REACH, hit && !hit.air ? hit.point.distanceTo(o) : REACH)), h = x || (hit && hit.stone) || null;
+      if (h) setHover(h); return !!h;
+    } finally { finger = null; }
   }
   /** Where the suit is reaching, world space (the stone held or pointed at), or null. */
   function aim(out) { if (!A) return null; if (!held && hover && hover.ext) return out.copy(ghost.position); const tgt = held || hover; if (!tgt) return null; return out.copy(tgt.mesh.position).applyMatrix4(A.group.matrixWorld); }
@@ -1154,7 +1166,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
       case 'Backspace': undoLast(); return true;
       case 'KeyP': pause(); return true;
       case 'KeyN': moreStone(); return true;
-      case 'Enter': if (performance.now() - confirmT < 4000) { confirmT = -9; finish(); } else { confirmT = performance.now(); hint('Enter again to finish this stint: what stands in the wall is fixed, the rest of the pile goes back', 4000); } return true;
+      case 'Enter': if (performance.now() - confirmT < 4000) { confirmT = -9; finish(); } else { confirmT = performance.now(); hint(say('“finish” once more to finish this length: what stands in the wall is fixed, the rest of the pile goes back', 'Enter again to finish this stint: what stands in the wall is fixed, the rest of the pile goes back'), 4000); } return true;
     }
     return false;
   }
@@ -1201,7 +1213,7 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     for (const d of Object.values(store.done).concat(Object.values(store.paused), freeSites)) add(d.stones); if (A) for (const st of A.stones) if (st.src && st.src.j) out.add(st.src.j); for (const mir of mirrors.values()) for (const it of mir.byUid.values()) if (it.e[9] && it.e[9].j) out.add(it.e[9].j); return out; };
 
   return { stints, start, begin, pause, finish, update, nearest, aim, hand, onDown, onWheel, onKey, status, reset, resetFree, moreStone, pluckIdle, groundY, heaps,
-    set idle(v) { idleOn = !!v; if (!idleOn && idleHover) { idleHover = null; showGhost(null); } }, get idleHover() { return idleHover ? hoverInfo(idleHover) : null; },
+    pointAt, get idle() { return idleOn && !A; }, set idle(v) { idleOn = !!v; if (!idleOn && idleHover) { idleHover = null; showGhost(null); } }, get idleHover() { return idleHover ? hoverInfo(idleHover) : null; },
     get freeCount() { return freeSites.filter(f => f.stones && f.stones.length).length; },
     get _a() { return A; },   // for tests
     /** For a touch pad: the stone in hand farther (k > 1) or nearer; and turned an eighth (a twenty-fourth, fine): 'yaw', 'tip' or 'roll', sg +1 or -1. */
@@ -1217,6 +1229,6 @@ export function createWalling({ scene, camera, U, patchFrag, garden, junk = null
     shoot,
     get dbg() { return A && { stones: A.stones, held, glueTo, uhD, glue: A.glue.length, group: A.group, heldGroup: held ? groupOf(held).size : 0, queue: A.queue.length }; },
     /** What the hands should be doing: for the body's gestures. */
-    get gesture() { return { held: !!held, effort, hover: !!hover, press: press && !!held, placing, ghost: ghosted, kg: held ? held.mass : 0 }; },
+    get gesture() { return { held: !!held, effort, hover: !!hover, press: press && !!held, placing, ghost: ghosted, kg: held ? held.mass : 0, joins: !!(held && glueTo), finishing: performance.now() - confirmT < 4000 }; },
     get stone() { return store.stone; }, set stone(k) { if (STONE_TYPES[k]) { store.stone = k; persist(); } }, types: Object.keys(STONE_TYPES).filter(k => !STONE_TYPES[k].unit).map(k => ({ value: k, label: STONE_TYPES[k].name })) };
 }

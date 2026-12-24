@@ -56,7 +56,7 @@ export function createPlanter({ scene, camera, garden, heightAt, hint, lock, unl
       listEl.append(row);
     }
     listEl.scrollTop = 0; at = -1;
-    footEl.textContent = `${P.count} of ${P.max} planted · they grow as the seasons run (S) · kept in this browser`;
+    footEl.textContent = `${P.count} of ${P.max} planted · they grow as the seasons run · kept in this browser`;
   }
   function setOpen(v) { open = !!v; panel.classList.toggle('on', open); if (open) { unlock(); draw(); } }
   panel.querySelector('header button').onclick = () => setOpen(false);
@@ -89,8 +89,8 @@ export function createPlanter({ scene, camera, garden, heightAt, hint, lock, unl
     ring.visible = true; ring.position.set(g.x, heightAt(g.x, g.z) + 0.03, g.z); outer.scale.setScalar(c.r || 0.3); pot.scale.setScalar(0.115);
     ringMat.color.set(!c.ok ? 0xff7a66 : c.crowd < 0.995 ? 0xffc46b : 0x9dffb0);
     const status = !c.ok ? `<span class="st no">${c.why}</span>` : c.crowd < 0.995 ? `<span class="st warn">crowded here: it will reach ${pct(c.crowd)} of its size</span>` : `<span class="st">room to grow · ${f.meta.split(' · ').slice(1, 4).join(' · ')}</span>`;
-    const mine = !look ? '' : look.garden ? `<br>here: ${nameOf(look.k)}, the garden's own · X digs it up (and frees the spot)` : `<br>yours here: ${nameOf(look.k)} · ${look.age < 0.1 ? 'just planted' : look.age.toFixed(1) + ' years'} · ${pct(look.size)} of full size${look.crowd < 0.995 ? ' (crowded)' : ''} · X digs it up`;
-    bar.innerHTML = `<b>${f.name}</b>${status}${mine}<br>${isTouch ? 'tap the ground to plant' : 'click plants · P menu · Q done'}`;
+    const mine = !look ? '' : look.garden ? `<br>here: ${nameOf(look.k)}, the garden's own · ${isTouch ? '“dig up” takes it out' : 'X digs it up'} (and frees the spot)` : `<br>yours here: ${nameOf(look.k)} · ${look.age < 0.1 ? 'just planted' : look.age.toFixed(1) + ' years'} · ${pct(look.size)} of full size${look.crowd < 0.995 ? ' (crowded)' : ''}${isTouch ? '' : ' · X digs it up'}`;
+    bar.innerHTML = `<b>${f.name}</b>${status}${mine}${isTouch ? '' : '<br>click plants · P menu · Q done'}`;
   }
   function plantHere(s = spot) {
     if (!armed || !s) return false;
@@ -150,6 +150,8 @@ export function createPlanter({ scene, camera, garden, heightAt, hint, lock, unl
   addEventListener('pagehide', () => { if (P.count || P.dug || dirty) save(); });
   draw();
   return { net: netApi, update, tick, click, tap, onKey, setOpen, arm, save,
+    /** For the buttons on a touch screen: is the ring where it could be planted; is there a plant there to dig up. */
+    get spotOk() { return !!(armed && spot && spot.c.ok && ring.visible); }, get looking() { return !!(armed && look); },
     get armed() { return armed; }, get open() { return open; }, get count() { return P.count; },
     clear() { P.clear(); if (net) net.send({ p: 'clear' }); arm(null); save(); draw(); },
     /** Put back every one of the garden's own plants you dug up. */

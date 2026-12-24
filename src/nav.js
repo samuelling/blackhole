@@ -134,12 +134,12 @@ export function createNav(o) {
   function takeOut(on) {
     if (on && !st.have) return; out = on; want = false; if (on && o.stowGun) o.stowGun();
     tone(on ? 880 : 660, 0, 0.08, 0.04, 'triangle');
-    if (on) o.hint(starsUp() ? `sextant out · ${o.isTouch ? '“raise”' : 'hold the right button (or L)'} to put it to your eye · the navigator’s stars are named` : 'sextant out · but the stars aren’t: wait for a clear night (T makes it night)', 6000);
+    if (on) o.hint(starsUp() ? `sextant out · ${o.isTouch ? '“raise”' : 'hold the right button (or L)'} to put it to your eye · the navigator’s stars are named` : `sextant out · but the stars aren’t: wait for a clear night${o.isTouch ? ' (☰ has the time of day)' : ' (T makes it night)'}`, 6000);
     if (!on) closeLog();
   }
-  function pickUp() { st.have = true; st.lying = null; layDown(false); save(); takeOut(true); o.hint('a bubble sextant · N takes it out and puts it away · find three named stars, well apart, from as high as you can climb', 9000); }
+  function pickUp() { st.have = true; st.lying = null; layDown(false); save(); takeOut(true); o.hint(`a bubble sextant${o.isTouch ? '' : ' · N takes it out and puts it away'} · find three named stars, well apart, from as high as you can climb`, 9000); }
   function sight() {
-    if (!starsUp()) { o.hint('no stars to shoot: wait for a clear night (T makes it night)', 3500); return; }
+    if (!starsUp()) { o.hint(`no stars to shoot: wait for a clear night${o.isTouch ? '' : ' (T makes it night)'}`, 3500); return; }
     if (!target) { o.hint('put the cross on a named star', 2500); return; }
     const s = target.s, sk = o.sky(), aim = Math.asin(Math.max(-1, Math.min(1, camera.getWorldDirection(_d).y))) * R2D;
     if (target.alt < 8) { o.hint(`${s.name} is too low: under 8° the air is too thick to trust`, 3500); return; }
@@ -149,7 +149,7 @@ export function createNav(o) {
     st.sights.push({ name: s.name, ra, dec, J: sk.J, Ho: Ho * D2R, h: Math.round(o.height()), at: Date.now() }); if (st.sights.length > 12) st.sights.shift(); save();
     tone(1320, 0, 0.06, 0.06, 'square'); tone(1760, 0.07, 0.09, 0.04, 'square');
     const kinds = new Set(st.sights.map(q => q.name)).size, off = Math.hypot(bub.x, bub.y);
-    o.hint(`${s.name}: ${fmtAlt(Ho)}${off > 0.12 ? ' · (the bubble was off: let it settle)' : ''}${hz > 12 ? ` · the haze down here is worth ±${Math.round(hz)}′: climb` : ''} · ${kinds >= 3 ? `${o.isTouch ? '“work the fix”' : 'R'} works the fix` : `${3 - kinds} more star${kinds === 2 ? '' : 's'}`}`, 6000);
+    o.hint(`${s.name}: ${fmtAlt(Ho)}${off > 0.12 ? ' · (the bubble was off: let it settle)' : ''}${hz > 12 ? ` · the haze down here is worth ±${Math.round(hz)}′: climb` : ''} · ${kinds >= 3 ? `${o.isTouch ? '“fix”' : 'R'} works the fix` : `${3 - kinds} more star${kinds === 2 ? '' : 's'}`}`, 6000);
   }
 
   // ---------------------------------------------------------------- the fix, and its chart
@@ -243,7 +243,7 @@ export function createNav(o) {
     const me = o.me(), free = o.free();
     if (fall && lyingObj) { fall.vy -= 4.2 * dt; lyingObj.position.y += fall.vy * dt; if (lyingObj.position.y <= fall.floor) { lyingObj.position.y = fall.floor; fall = null; tone(180, 0, 0.15, 0.08, 'triangle'); } }
     if (lyingObj && glint) glint.material.opacity = 0.55 + 0.45 * Math.sin(performance.now() * 0.004);
-    if (lyingObj && !st.have) { const near = nearLying() && free; if (near !== hintFor) { hintFor = near; if (near) o.hint(`${o.isTouch ? '“sextant”' : 'N'} · pick up the sextant`, 4000); } }
+    if (lyingObj && !st.have) { const near = nearLying() && free; if (near !== hintFor) { hintFor = near; if (near && !o.isTouch) o.hint('N · pick up the sextant', 4000); } }
     const holding = out && free;
     raise += ((holding && want ? 1 : 0) - raise) * Math.min(1, dt * 9); if (raise < 0.002) raise = 0;
     // the bubble: it lags when the instrument turns, swings back, and never quite stops (your hands)
@@ -287,7 +287,7 @@ export function createNav(o) {
     }
     const kinds = new Set(st.sights.map(q => q.name)).size;
     hud.style.opacity = holding && !logOpen && raise < 0.5 ? 1 : 0;
-    if (holding && raise < 0.5) hud.textContent = `sextant · ${st.sights.length} sight${st.sights.length === 1 ? '' : 's'} of ${kinds} star${kinds === 1 ? '' : 's'} · ${Math.round(o.height())} m up${kinds >= 3 ? ` · ${o.isTouch ? '“work the fix”' : 'R works the fix'}` : ''}`;
+    if (holding && raise < 0.5) hud.textContent = `sextant · ${st.sights.length} sight${st.sights.length === 1 ? '' : 's'} of ${kinds} star${kinds === 1 ? '' : 's'} · ${Math.round(o.height())} m up${kinds >= 3 ? ` · ${o.isTouch ? '“fix” works it out' : 'R works the fix'}` : ''}`;
     // the others' sextants, in their hands
     const seen = new Set();
     for (const p of othersList) { if (p.w !== 'sextant' || p.down || !p.body || !p.body.setArmed) continue; seen.add(p.id);
@@ -301,8 +301,8 @@ export function createNav(o) {
     /** One came through the wormhole (the Shred Hole's Instruments): it falls by the junk heap. */
     arrive() { if (st.have || st.lying) { o.hint('another sextant came through · one is all a navigator needs', 4000); return; }
       const h = o.heapSpot(), a = Math.random() * 6.28; st.lying = [+(h.x + Math.cos(a) * 2.5).toFixed(2), +(h.z + Math.sin(a) * 2.5).toFixed(2), +(Math.random() * 6.28).toFixed(2)]; save(); layDown(true);
-      o.hint(`a sextant came through the wormhole · it’s by the heap · ${o.isTouch ? '“sextant”' : 'N'} picks it up`, 8000); },
-    get out() { return out && o.free(); }, get have() { return st.have; }, get raised() { return raise; }, get lying() { return st.lying; }, get fixed() { return st.fixed; },
+      o.hint(`a sextant came through the wormhole · it’s by the heap${o.isTouch ? '' : ' · N picks it up'}`, 8000); },
+    get out() { return out && o.free(); }, get have() { return st.have; }, get raised() { return raise; }, get lying() { return st.lying; }, get near() { return !st.have && !!hintFor; }, get fixed() { return st.fixed; },
     /** How much the view narrows with it at your eye (1: not at all). */
     get zoom() { return 1 + (FOV_SCOPE / 70 - 1) * raise * raise * (3 - 2 * raise); },
     get sights() { return st.sights; }, get fixes() { return st.fixes; }, get target() { return target && target.s.name; }, get logOpen() { return logOpen; }, closeLog,

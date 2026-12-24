@@ -50,17 +50,22 @@ const SECTIONS = [
     K('Shift+G', 'the room: name, suit, colours, who is here'), K('H', 'hide your name tag from the others (or not) · lying down hides it anyway'), K('`', 'hold to talk (or tick open mic in the room panel)'),
     K('B', 'at a place someone else is building: join them') ] },
 ];
-const TOUCH = [
-  { id: 'walk', title: 'Walking and looking', rows: [K('drag left', 'walk · the further you drag, the faster, up to a run'), K('drag right', 'look'), K('jump', 'the big button, or a quick flick up on the walking side · stands you up'), K('crouch', 'tap: crouch or stand · hold: lie down and crawl'),
-    K('climb', 'walk into a tree trunk and keep pushing: up the stick climbs, down comes down, sideways goes round · jump lets go'),
-    K('rail', 'down the right edge: walk, plant, build, space, me (see yourself), gesture · tap the lit one to come back to walking')] },
-  { id: 'guns', title: 'Guns', note: 'Near a gun by the junk heap, “gun: pick up” takes it; with one in hand the pad has fire (hold), aim (hold), reload and put away. Aim by looking (drag right).', rows: [] },
-  { id: 'stars', title: 'Star navigation', note: 'With a sextant (the Shred Hole fabricates one; it lands by the junk heap): “sextant” on the pad takes it out. Then “raise / lower”, put the cross on a named star by looking, “sight” when the bubble is settled; three different stars, then “work the fix”. Climb a tree first: the haze is near the ground.', rows: [] },
-  { id: 'voids', title: 'Voids', rows: [K('double-tap', 'or “open a void”: a new one ahead of you'), K('tap', 'on a void: evaporate it')] },
-  { id: 'plant', title: 'Planting', rows: [K('plant', 'on the rail, then the plant list'), K('tap', 'the ground: plant it there'), K('dig up', 'the plant you look at'), K('done', 'trowel down')] },
-  { id: 'space', title: 'The space view', rows: [K('one finger', 'turn the view round the bubble'), K('pinch', 'nearer / farther')] },
-  { id: 'free', title: 'Free builds (Ultrahand)', note: 'Lift a piece and it hangs where you look. The pad: nearer, farther, turn and tip an eighth at a time, stick (to where the green line shows), unglue, let go. Swing a held piece side to side, fast, and it comes apart.', rows: [] },
-  { id: 'wall', title: 'Building', note: 'Look at a stone so the cross is on it, then the pad: lift / set, turn (hold), fine, tip, roll, length in, on edge, press and pass through (hold), hearting, more stone, glue, undo, finish (twice), put away.', rows: [K('build', 'on the rail: at a pegged-out stint, that stint; anywhere else, a free build where you stand')] },
+const TOUCH = [   // by touch: the words are those on the screen's buttons (touchui.js), so change them together
+  { id: 'walk', title: 'Walking and looking', rows: [K('left thumb', 'walk: anywhere on the left half · push further and you run'), K('right thumb', 'look: anywhere on the right half · a drag that starts on a button looks too'), K('jump', 'the big button'), K('crouch', 'and then “lie down” (crawl into long grass to hide) · “stand” gets you up'),
+    K('climb', 'walk into a tree trunk and keep pushing: the stick goes up, down and round it · “let go” drops you'), K('☰', 'the menu, top left: plant, build, space view, see yourself, gestures, the time of day, the season, sound, settings'), K('top right', 'the way back out of whatever you are in'),
+    K('Brodie', 'tap him to talk: company, and lessons (“teach me…”)')] },
+  { id: 'voids', title: 'Voids', rows: [K('void', 'or a double tap on the right: a new one, ahead of you'), K('tap', 'on a void: evaporate it')] },
+  { id: 'offers', title: 'Things you come across', note: 'When there is something to do where you stand, or with what the dot in the middle is on, a button says what: take the gun out of a crate, lift this stone, vaporize this piece of junk, carry on this wall. A stone can also simply be tapped.', rows: [] },
+  { id: 'plant', title: 'Planting', rows: [K('☰|plant', 'the list: pick one, and the trowel is in your hand'), K('tap', 'the ground: plant it there · or look at the place, and “plant”'), K('dig up', 'the plant you look at · the garden’s own too'), K('done planting', 'top right')] },
+  { id: 'wall', title: 'Building the wall', note: 'A length east of the gate stands already, stepping down to its footings: walk to its end to carry it on, or begin any length that is pegged out. A finished one opens again with ☰ “build”, twice: it comes down from the top, copes first.', rows: [
+    K('tap', 'a stone: lift it (or put the ring on it, and “lift”) · tap again, or “set down”: the suit sets it straight below'), K('far|near', 'or spread and pinch two fingers'), K('round pad', 'left and right turn it an eighth, up and down tip it · or twist two fingers'), K('length in', 'its length into the wall, as a waller sets it'),
+    K('hearting', 'pours small stone into the middle'), K('undo', 'takes back the last stone'), K('⋯', 'in hand: on edge (a cope), roll, bear down, pass through, fine turns · empty-handed: more stone, and finish (twice: what stands is fixed)'), K('put away', 'top right: leaves it as it stands')] },
+  { id: 'free', title: 'Free builds (Ultrahand)', note: 'Anywhere off the wall line, with stone from the heaps and the Shred Hole’s junk.', rows: [K('☰|build', 'a free build where you stand, or the one that is there'), K('tap', 'a stone or a piece of junk: lift it · “let go” leaves it'), K('stick', 'where the green line shows: it is pulled in and welded, and you hold the lot'), K('shake', 'swing it side to side, fast: it comes apart'), K('⋯', 'roll, pass through, unglue, fine turns · empty-handed: more stone, glue')] },
+  { id: 'guns', title: 'Guns', rows: [K('take', 'at a crate (one is just inside the gate), or at a gun on the ground'), K('fire', 'hold it, and slide your thumb to aim as you go'), K('aim', 'tap: to your eye · tap again: down'), K('reload', 'fills it'), K('put away', 'top right · a long press leaves it on the ground')] },
+  { id: 'stars', title: 'Star navigation', note: 'The Shred Hole fabricates a bubble sextant; it lands by the junk heap. Climb a tree first: near the ground the stars swim in the haze.', rows: [K('☰|sextant', 'takes it out, on a clear night'), K('raise', 'to your eye · “lower” brings it down'), K('sight', 'with the cross on a named star and the bubble settled'), K('fix', 'once you have three different stars, well apart round the sky')] },
+  { id: 'space', title: 'The space view', rows: [K('one finger', 'turns the view round the bubble'), K('two', 'spread to come nearer, pinch to go farther'), K('back inside', 'top right')] },
+  { id: 'room', title: 'Together', note: 'Up to six of you in one garden: that of whoever was in the room first.', rows: [K('☰|together', 'a room, your name, your suit and its colours'), K('microphone', 'beside the menu, in a room: tap for on and off, or hold to talk')] },
+  { id: 'phone', title: 'Your phone', rows: [K('full screen', 'in the menu · on an iPhone it shows how to put the garden on your Home Screen, where it opens with no Safari round it'), K('sideways', 'the garden is played with the phone on its side; the title page, and anything you type in, is as happy upright')] },
 ];
 
 const CSS = `
@@ -110,7 +115,7 @@ export function createHelp(o) {
       list = pd.used ? pads.concat(list) : list.concat(pads);
     }
     list.sort((a, b) => (now.has(b.id) ? 1 : 0) - (now.has(a.id) ? 1 : 0));   // what you are doing first; the rest in their own order
-    el.innerHTML = `<div class="sheet"><div class="top"><h2>Controls</h2><span>${o.isTouch ? 'touch' : pd ? 'keys, mouse and controller' : 'keys and mouse'} · what you are doing now comes first</span><button class="x" data-x>close · Esc</button></div><div class="cols">`
+    el.innerHTML = `<div class="sheet"><div class="top"><h2>Controls</h2><span>${o.isTouch ? 'touch' : pd ? 'keys, mouse and controller' : 'keys and mouse'} · what you are doing now comes first</span><button class="x" data-x>${o.isTouch ? 'close' : 'close · Esc'}</button></div><div class="cols">`
       + list.map(s => `<section class="${now.has(s.id) ? 'now' : ''}"><h3>${esc(s.title)}</h3>${s.note ? `<p class="note">${esc(s.note)}</p>` : ''}`
         + s.rows.map(r => `<div class="hr"><span class="hk">${r.slice(0, -1).map(caps).join('')}</span><span class="hw">${esc(r[r.length - 1])}</span></div>`).join('') + '</section>').join('')
       + '</div></div>';

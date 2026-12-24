@@ -14,6 +14,7 @@ import { createPadCursor } from './padcursor.js';
 import { loadMotion, EMOTES } from './motion.js';
 import { createGamepad } from './gamepad.js';
 import { createTouchUI } from './touchui.js';
+import { createHomeCard, onItsOwn } from './homescreen.js';
 import { load as loadGfx, save as saveGfx, PRESETS, pending as gfxPending } from './gfx.js';
 import { SPECIES as LEAF_SPECIES } from './senescence.js';
 import { heightAt, CENTRE, RIM, SPACE_GLSL, NEBULA, NEB_LIGHT, loadNebula, createBubble, createSpaceView, createLand, BROOK, nearBrook, TEMPLE } from './field.js';
@@ -43,7 +44,7 @@ const QS = new URLSearchParams(location.search), LOW = QS.get('q') === 'low', TE
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const $ = id => document.getElementById(id);
 const KEYS_HELP = $('keys').innerHTML = isTouch
-  ? 'drag left side to walk · flick up on it to jump · drag right side to look<br>double-tap or “open a void” to make a new one · tap a void to evaporate it'
+  ? 'left thumb walks (push further to run) · right thumb looks · the buttons by it are what you can do just now<br>double-tap or “void” opens a new void · tap one to evaporate it · tap a stone to lift it · ☰ has everything else'
   : 'WASD / arrows walk · Shift runs · Space jumps · mouse looks · click a void to evaporate it<br>E new void · P plant · B build the wall · Z space view · Y season speed · R replant · T night / live · M sound · F full screen · Shift+F frame rate · Shift+V see yourself<br>Shift+G together (up to six of you) · hold ` to talk · 1-9, 0 gestures · a controller works too · ? every control';
 
 let renderer;
@@ -602,7 +603,7 @@ shredB.textContent = '🌀 Shred Hole: send more junk'; shredB.title = 'open the
 shredB.style.cssText = 'position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);z-index:7;padding:9px 14px;border-radius:999px;background:rgba(10,12,16,.6);border:1px solid rgba(160,120,255,.55);color:#e9e4da;font:11px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.08em;text-decoration:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .5s';
 document.body.append(shredB);
 let shredNear = false;
-const multi = assets.models.astronaut ? createMulti({ scene, camera, model: assets.models.astronaut, U, COMMON, createBody, selfBody: body,
+const multi = assets.models.astronaut ? createMulti({ isTouch, scene, camera, model: assets.models.astronaut, U, COMMON, createBody, selfBody: body,
   audio: () => A, initAudio: () => initAudio(), hint: (t, ms) => setHint(t, ms), ink: () => body ? body.uniforms.uInk.value : 0.004,
   getSky: () => ({ h: +(timeMode === 'live' ? (d => d.getHours() + d.getMinutes() / 60)(new Date()) : timeMode === 'night' ? 23 : manualHour).toFixed(3), doy: +(((calDoy() % 365) + 365) % 365).toFixed(2) }),
   setSky: m => {
@@ -621,7 +622,7 @@ const multi = assets.models.astronaut ? createMulti({ scene, camera, model: asse
 let wallDirty = true;
 // the wormhole in the east clearing, and the junk heap the Shred Hole fills (junk.js)
 const junk = createJunk({ scene, U, COMMON, P: garden.P, heightAt, lite: LITE, hint: (t, ms) => setHint(t, ms), onArrive: o => junkArrived(o), onWeapon: w => { if (w === 'sextant') { if (nav) nav.arrive(); return 'tool'; } if (arms) arms.arrive(w); }, mailbox: !QS.has('nomail'), onVaporize: pos => burst(pos, 0.22) });   // ?nomail: tests keep off the live mailbox
-const walling = createWalling({ scene, camera, U, patchFrag: garden.patchFrag, garden, junk, starter: !QS.has('nostart'), lite: LITE || /phone|laptop/.test(G.preset === 'auto' ? GPU.preset : G.preset), hint: (t, ms) => setHint(t, ms), onChange: () => { wallDirty = true; }, onTurn: sg => { if (body) body.turn(sg); } });
+const walling = createWalling({ isTouch, scene, camera, U, patchFrag: garden.patchFrag, garden, junk, starter: !QS.has('nostart'), lite: LITE || /phone|laptop/.test(G.preset === 'auto' ? GPU.preset : G.preset), hint: (t, ms) => setHint(t, ms), onChange: () => { wallDirty = true; }, onTurn: sg => { if (body) body.turn(sg); } });
 // planting (planter.js): the plant menu, the ring on the ground, the trowel
 const planter = createPlanter({ scene, camera, garden, heightAt, hint: (m, ms) => setHint(m, ms), lock: tryLock, unlock: () => { if (document.pointerLockElement === canvas) document.exitPointerLock(); },
   isTouch, blockedNow: () => !started || spaceOn || walling.busy });
@@ -1125,7 +1126,7 @@ function setStance(n, quiet) {
   if (A.ctx && A.on) { const ac = A.ctx, g = ac.createGain(), f = ac.createBiquadFilter(), t = ac.currentTime;   // cloth and kit settling
     const nb = ac.createBuffer(1, ac.sampleRate * 0.25, ac.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
     const src = ac.createBufferSource(); src.buffer = nb; f.type = 'bandpass'; f.frequency.value = n === 2 ? 600 : 1200; f.Q.value = 0.8; g.gain.value = 0.08; src.connect(f); f.connect(g); g.connect(A.master); src.start(t); }
-  if (!quiet && stanceHinted < 2 && n) { stanceHinted++; setHint(n === 1 ? (isTouch ? 'crouched · “crouch” again stands · hold it to lie down' : 'crouched · C stands · hold C to lie down and crawl · Space stands') : (isTouch ? 'lying down · crawl with the stick · “crouch” to come up' : 'lying down · crawl with WASD · C to come up on one knee · Space stands'), 5000); }
+  if (!quiet && stanceHinted < 2 && n) { stanceHinted++; setHint(n === 1 ? (isTouch ? 'crouched · “stand” gets you up · “lie down” goes flat, to crawl' : 'crouched · C stands · hold C to lie down and crawl · Space stands') : (isTouch ? 'lying down · crawl with the stick · “crouch” comes up on one knee, “stand” all the way' : 'lying down · crawl with WASD · C to come up on one knee · Space stands'), 5000); }
 }
 const stanceFree = () => started && !spaceOn && !climb && !walling.busy && !planter.open && !(arms && arms.down) && !(drawer && drawer.isOpen) && !(help && help.isOpen);
 addEventListener('keydown', e => {
@@ -1135,7 +1136,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keydown', e => {   // H: your name tag, shown or hidden (in a room)
   if (e.code !== 'KeyH' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !started || walling.busy || !multi || !multi.inRoom) return; const tg = e.target; if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return;
-  multi.hideName = !multi.hideName; setHint(multi.hideName ? 'your name is hidden from the others · H shows it' : 'your name shows over you again · H hides it', 3500); if (drawer) drawer.sync('hideName');
+  multi.hideName = !multi.hideName; setHint(isTouch ? (multi.hideName ? 'your name is hidden from the others' : 'your name shows over you again') : multi.hideName ? 'your name is hidden from the others · H shows it' : 'your name shows over you again · H hides it', 3500); if (drawer) drawer.sync('hideName');
 });
 addEventListener('keyup', e => {
   if (e.code !== 'KeyC' || !cDownAt) return; const held = (e.timeStamp || performance.now()) - cDownAt; cDownAt = 0; clearTimeout(cTimer); if (!stanceFree()) return;
@@ -1153,7 +1154,7 @@ function seekClimb(dt, f, mz) {
   climbPush += dt; if (climbPush < (jumpY > 0.25 ? 0 : 0.3)) return;   // in the air you catch hold at once
   const h = Math.max(0, jumpY + heightAt(player.x, player.z) - T.gy); if (h > T.top) return;
   climb = { T, th: Math.atan2(-dz, -dx), h }; climbPush = 0; jumpV = 0; offV = null;
-  if (!climbHinted) { climbHinted = true; setHint(isTouch ? 'climbing · push up to climb, down to come down, sideways to go round · jump lets go' : 'climbing · W up · S down · A D round the trunk · Shift faster · Space lets go', 7000); }
+  if (!climbHinted) { climbHinted = true; setHint(isTouch ? 'climbing · the stick goes up, down and round the trunk · “let go” lets go' : 'climbing · W up · S down · A D round the trunk · Shift faster · Space lets go', 7000); }
 }
 function stepClimb(dt, mx, mz, speed) {
   const c = climb, T = c.T, run = speed > WALK * 1.3 ? 1.8 : 1;
@@ -1163,7 +1164,7 @@ function stepClimb(dt, mx, mz, speed) {
   const R = T.r(c.h) + 0.42; c.th -= mx * 1.1 * run * dt / R;
   player.x = T.x + Math.cos(c.th) * R; player.z = T.z + Math.sin(c.th) * R;
   jumpY = c.h + T.gy - heightAt(player.x, player.z); jumpV = 0;
-  if (c.h >= T.top - 0.01 && !c.topHint) { c.topHint = true; setHint(`as high as this one goes (${Math.round(c.h + 1.65)} m up) · look round · ${isTouch ? 'jump' : 'Space'} lets go`, 5000); }
+  if (c.h >= T.top - 0.01 && !c.topHint) { c.topHint = true; setHint(`as high as this one goes (${Math.round(c.h + 1.65)} m up) · look round · ${isTouch ? '“let go”' : 'Space'} lets go`, 5000); }
 }
 addEventListener('keydown', e => {
   keys.add(e.code);
@@ -1213,7 +1214,7 @@ addEventListener('keydown', e => {
 addEventListener('wheel', e => { if (started && spaceOn && !(drawer && drawer.isOpen)) { orbit.dist = Math.max(150, Math.min(620, orbit.dist * Math.exp(e.deltaY * 0.0012))); orbit.idle = 0; e.preventDefault(); return; }
   if (started && walling.holding && !(drawer && drawer.isOpen)) { walling.onWheel(e.deltaY, e.shiftKey); e.preventDefault(); } }, { passive: false });
 function beginStint() {
-  if (walling.busy) { setHint(walling.active && walling.active.free ? 'you are building here already · P puts it away' : 'you have a stint open already · P puts it away, Enter twice finishes it', 5000); return; }
+  if (walling.busy) { setHint(isTouch ? 'you are building here already' : walling.active && walling.active.free ? 'you are building here already · P puts it away' : 'you have a stint open already · P puts it away, Enter twice finishes it', 5000); return; }
   walling.begin(player.x, player.z, yaw);   // at a pegged-out stint: that stint; anywhere else: a free build where you stand
 }
 function tryLock() { if (isTouch) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
@@ -1225,6 +1226,7 @@ canvas.addEventListener('contextmenu', e => { if ((arms && arms.armed) || (nav &
 let padAim = false, lastPace = 0;
 const modeNow = () => spaceOn ? 'space' : walling.busy ? (walling.active && walling.active.free ? 'free' : 'build') : (planter.open || planter.armed) ? 'plant' : nav && nav.out ? 'sextant' : arms && arms.armed ? 'armed' : 'walk';
 const sendKey = (code, down, shift, repeat) => { padLast = true; dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase(), shiftKey: !!shift, repeat: !!repeat, bubbles: true, cancelable: true })); };
+const touchKey = (code, down, shift, repeat) => { sendKey(code, down, shift, repeat); padLast = false; };   // the same, from a button on the screen (touchui.js): it is fingers that are in use
 const padClick = () => { padLast = true; if (padmap && padmap.isOpen) { padmap.close(); return; } if (help && help.isOpen) { help.close(); return; } if (drawer && drawer.isOpen) { drawer.close(); return; } act(0); };
 // the controller reads three places finer than the rest do: the controls sheet when it is up, the plant list when that is, and lying shot
 const padMode = () => padmap && padmap.isOpen ? 'map' : padcur && padcur.on ? 'pointer' : help && help.isOpen ? 'sheet' : sphere && sphere.isOpen ? 'brodie' : spaceOn ? 'space' : arms && arms.down ? 'down' : planter.open ? 'list' : modeNow();
@@ -1309,53 +1311,133 @@ function stepFeel(dt) {
   haptics.light(c[0], c[1], c[2]);
   haptics.update(dt);
 }
-// on an iPad or a phone: a rail of modes down the right edge and a pad of what you can do in the one you are in (touchui.js)
-const tui = isTouch ? createTouchUI({ context: modeNow, key: sendKey, click: padClick, selfView: () => selfView, started: () => started }) : null;
+// on an iPad or a phone: a stick, a few buttons for what you are doing, a way back and a menu (touchui.js). It asks how things are a few times a second.
+const homeCard = isTouch ? createHomeCard({ link: () => worlds ? worlds.link() : Promise.resolve('') }) : null;
+/** The panels that may be up over the garden, each with its close(). */
+const panelsUp = () => [drawer && drawer.isOpen && drawer, multi && multi.isOpen && multi, sphere && sphere.isOpen && sphere, help && help.isOpen && help, padmap && padmap.isOpen && padmap, homeCard && homeCard.isOpen && homeCard,
+  planter.open && { close: () => planter.setOpen(false) }, nav && nav.logOpen && { close: () => nav.closeLog() }].filter(Boolean);
+const closePanels = () => { const up = panelsUp(); for (const q of up) q.close(); return up.length > 0; };
+/** Take up a tool from the menu: out of the space view or a piece of work first, and one thing in your hands at a time (belt). */
+const touchTool = t => { if (spaceOn) setSpaceView(false, true); if (walling.busy) walling.onKey('KeyP', true); belt(t); padLast = false; };
+const facing = q => { const dx = q.x - player.x, dz = q.z - player.z, d = Math.hypot(dx, dz); return d < 1.2 || (d < 4.5 && (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d > 0.4); };   // (a length of wall you have your back to is not offered)
+function touchView() {
+  const mode = modeNow(), g = walling.busy ? walling.gesture : null, down = !!(arms && arms.down), arriving = spaceT > 0.02 || !!introTimer, offers = [], exits = [], key = (c, sh) => () => { touchKey(c, true, sh); touchKey(c, false, sh); };
+  if (!down && !arriving) {   // what there is to do just here
+    const gun = arms && (mode === 'walk' || mode === 'armed') ? arms.offer : null; if (gun) offers.push({ id: 'gun', icon: 'gun', label: `${gun.crate ? 'take' : 'pick up'} the ${gun.name}`, go: key('KeyQ') });
+    if (mode === 'walk') {
+      if (nav && nav.near) offers.push({ id: 'sextant', icon: 'sextant', label: 'pick up the sextant', go: key('KeyN') });
+      const ih = walling.idleHover, st = wallPrompt >= 0 ? walling.stints[wallPrompt] : null;
+      if (ih) { offers.push({ id: 'lift', icon: 'lift', label: ih.name ? `lift the ${ih.name.toLowerCase()} · ${ih.kg < 10 ? ih.kg.toFixed(1) : ih.kg.toFixed(0)} kg` : 'lift this stone', go: () => act(0) }); if (ih.junk) offers.push({ id: 'vapor', icon: 'vapor', label: 'vaporize it', go: key('KeyX') }); }
+      else if (st && facing(st)) offers.push({ id: 'build', icon: 'build', label: st.state === 'paused' ? 'carry on this wall' : st.state === 'remote' ? 'join them at the wall' : 'build this length of wall', go: key('KeyB') });
+    }
+  }
+  if (spaceOn) { if (!introTimer) exits.push({ id: 'in', icon: 'back', label: 'back inside', go: () => setSpaceView(false) }); }   // the way back out of whatever you are in
+  else if (!down) {
+    if (g) exits.push({ id: 'work', icon: 'back', label: 'put away', go: key('KeyP') });
+    else if (planter.armed || planter.open) exits.push({ id: 'trowel', icon: 'back', label: 'done planting', go: () => { planter.setOpen(false); planter.onKey('KeyQ'); } });
+    else if (nav && nav.out) exits.push({ id: 'sextant', icon: 'back', label: 'put away', go: () => nav.putAway() });
+    else if (arms && arms.armed) exits.push({ id: 'gun', icon: 'back', label: 'put away', go: () => arms.holster(), long: key('KeyQ', true) });   // (held: put it down on the ground)
+    if (selfView) exits.push({ id: 'self', icon: 'eye', label: 'my own eyes', go: key('KeyV', true) });
+  }
+  return { mode, offers, exits, down, arriving, film: !!(film && film.active), panel: panelsUp().length > 0, pad: pad.connected && padLast, fps: showFps, stance, climbing: !!climb, setStance: n => { if (stanceFree()) setStance(n); },
+    aiming: !!(arms && arms.aiming > 0.3), reloading: !!(arms && arms.reloading), raised: !!(nav && nav.raised > 0.5), target: !!(nav && nav.target), stars: nav && nav.out ? new Set(nav.sights.map(q => q.name)).size : 0,
+    spot: planter.spotOk, dig: planter.looking, holding: !!(g && g.held), hover: !!(g && g.hover), joins: !!(g && g.joins), finishing: !!(g && g.finishing), room: !!(multi && multi.inRoom), mic: multi ? multi.mic : 'off' };
+}
+const tui = isTouch ? createTouchUI({ view: touchView, key: touchKey, click: () => { padClick(); padLast = false; }, look: (dx, dy) => lookBy(dx, dy), turn: (kind, sg, fine) => walling.turn(kind, sg, fine), reach: k => walling.reach(k), started: () => started, closePanels, mic: k => multi && multi.touchMic(k),
+  dials: { time: { slider: $('tSlider'), buttons: [$('bTime')] }, season: { label: $('dLabel'), slider: $('dSlider'), buttons: [$('bSpeed'), $('bReplant')] } },   // (the bar's own, moved into the menu)
+  menu: [
+    { icon: 'plant', label: 'plant', go: () => touchTool('trowel') }, { icon: 'build', label: 'build', go: () => touchTool('build') },
+    { icon: 'space', label: () => spaceOn ? 'back inside' : 'space view', go: () => { if (walling.busy) walling.onKey('KeyP', true); setSpaceView(!spaceOn); } },
+    { icon: 'self', label: () => selfView ? 'my own eyes' : 'see yourself', off: () => spaceOn || walling.busy, go: () => { touchKey('KeyV', true, true); touchKey('KeyV', false, true); } },
+    { icon: 'wave', label: 'gestures', off: () => spaceOn, go: () => tui.gestures() },
+    { icon: 'gun', label: 'draw my gun', show: () => !!(arms && arms.has() && !arms.armed), off: () => spaceOn, go: () => { if (walling.busy) walling.onKey('KeyP', true); if (planter.armed) planter.arm(null); if (nav) nav.putAway(); arms.draw(); } },
+    { icon: 'sextant', label: 'sextant', show: () => !!(nav && nav.have && !nav.out), go: () => touchTool('sextant') },
+    { icon: 'brodie', label: 'Brodie', show: () => !!sphere && S.brodie !== false && !QS.has('nobrodie'), go: () => sphere.open() },
+    { icon: 'people', label: () => multi.inRoom ? `together · ${multi.count}` : 'together', show: () => !!multi, go: () => multi.open() },
+    { icon: () => A.on ? 'sound' : 'mute', label: () => A.on ? 'sound on' : 'sound off', stay: true, go: () => $('bSound').click() },
+    { icon: 'full', label: () => fsEl() ? 'leave full screen' : 'full screen', show: () => !onItsOwn(), go: () => toggleFull() },
+    { icon: 'settings', label: 'settings', go: () => drawer.open() }, { icon: 'help', label: 'controls', go: () => help.open() },
+  ] }) : null;
 document.addEventListener('pointerlockchange', () => $('aim').classList.toggle('on', document.pointerLockElement === canvas || padAim));
-if (tui) setInterval(() => $('aim').classList.toggle('on', started && !spaceOn && walling.busy), 250);   // on touch the crosshair shows what you will lift while building
+if (tui) setInterval(() => $('aim').classList.toggle('on', started && !spaceOn && /^(walk|build|free)$/.test(modeNow())), 250);   // by touch: a dot for what you are looking at; plainer at the wall, where it is what you will lift
 addEventListener('mouseup', e => { mouseDown = false; if (nav) nav.mouse(e.button, false); if (arms) arms.mouse(e.button, false); });
 const lookK = () => Math.min(1, (nav ? nav.zoom : 1) * (arms ? 0.5 + 0.5 * arms.zoom : 1));
 addEventListener('mousemove', e => {
-  if (!started || isTouch) return;
+  if (!started || (isTouch && !mouseDown)) return;
   if (spaceOn) { if (document.pointerLockElement === canvas || mouseDown) orbitBy(e.movementX, e.movementY); return; }
   if (document.pointerLockElement === canvas || mouseDown) {
     const k = 0.0022 * lookK(); yaw -= e.movementX * k; pitch -= e.movementY * k; pitch = Math.max(-1.45, Math.min(1.35, pitch));   // (a narrowed view turns as much slower)
   }
 });
+// Fingers on the picture itself: one that lands on the left half walks (the stick comes to it), one on the right half looks. With a stone
+// in hand two on the right turn it (twist) and send it nearer or farther (spread, pinch). A tap is a click where it lands: on a void, on
+// Brodie, on the ground with a trowel in hand, on a stone (lifted; and with one in hand, set down). A double tap on open air: a new void.
 const touches = new Map(); let lastTap = 0;
-const moveTouch = { x: 0, y: 0 };
-canvas.addEventListener('touchstart', e => {
-  e.preventDefault();
-  for (const t of e.changedTouches) { const o = { type: t.clientX < innerWidth / 2 ? 'move' : 'look', x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, t0: performance.now() }; touches.set(t.identifier, o); if (tui && o.type === 'move' && !spaceOn) tui.stick(o); }
-}, { passive: false });
-canvas.addEventListener('touchmove', e => {
-  e.preventDefault();
+function lookBy(dx, dy) {
+  if (!started) return; if (spaceOn) { orbitBy(dx * 2.2, dy * 2.2); return; }
+  const k = 0.0055 * lookK(); yaw -= dx * k; pitch = Math.max(-1.45, Math.min(1.35, pitch - dy * k)); if (tui) tui.looked(Math.hypot(dx, dy));
+}
+const pair = { key: '', d: 1, a: 0, spread: 0, twist: 0, how: '' };
+function twoFingers(ka, p, kb, q) {
+  const d = Math.max(8, Math.hypot(p.x - q.x, p.y - q.y)), a = Math.atan2(q.y - p.y, q.x - p.x), key = ka + '|' + kb;
+  if (pair.key !== key) { pair.key = key; pair.d = d; pair.a = a; pair.spread = pair.twist = 0; pair.how = ''; return; }
+  const da = Math.atan2(Math.sin(a - pair.a), Math.cos(a - pair.a)), dl = Math.log(d / pair.d); pair.a = a; pair.d = d; pair.spread += dl; pair.twist += da;
+  if (!pair.how) { if (Math.abs(pair.spread) > 0.12) pair.how = 'reach'; else if (Math.abs(pair.twist) > 0.2) pair.how = 'turn'; return; }   // (a gesture keeps to the way it set out)
+  if (pair.how === 'reach') walling.reach(Math.exp(-dl));
+  else while (Math.abs(pair.twist) >= 0.42) { const sg = Math.sign(pair.twist); pair.twist -= sg * 0.42; walling.turn('yaw', sg); }   // an eighth for each 24° of twist
+}
+function tapStone(x, y) {   // the stone under a finger, or just beside it (a finger is a blunt pointer)
+  if (!walling.busy && !walling.idle) return false; const v = new THREE.Vector2();
+  for (const [ax, ay] of [[0, 0], [13, 0], [-13, 0], [0, -13], [0, 13]]) { v.set((x + ax) / innerWidth * 2 - 1, 1 - (y + ay) / innerHeight * 2); _ray.setFromCamera(v, camera); if (walling.pointAt(_ray.ray.direction)) { act(0); return true; } }
+  return false;
+}
+/** A tap at (x, y); right: on the side that looks, not under the thumb that walks. */
+function tapAt(x, y, right) {
+  const now = performance.now(), nx = x / innerWidth * 2 - 1, ny = 1 - y / innerHeight * 2, hit = pickVoid(nx, ny), m = modeNow(), before = right ? lastTap : 0; lastTap = 0;
+  if (hit) collapseVoid(hit);
+  else if (sphere && !walling.busy && sphere.at(x, y)) sphere.open();
+  else if (planter.tap(nx, ny)) return;
+  else if (walling.busy && walling.holding) { if (right) act(0); }
+  else if ((m === 'build' || m === 'free' || (m === 'walk' && right)) && tapStone(x, y)) return;
+  else if (right && m !== 'build' && m !== 'free') { if (now - before < 380) openVoid(); else lastTap = now; }
+}
+// a mouse or a trackpad with an iPad (there is no pointer to lock there): dragged, it looks round; a click is a tap
+if (tui) { let at = null; canvas.addEventListener('mousedown', e => { at = started && !panelsUp().length ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; closePanels(); }, true);   // (first: what else a press does may close the panel it asks about)
+  canvas.addEventListener('mouseup', e => { if (at && !spaceOn && performance.now() - at.t < 300 && Math.hypot(e.clientX - at.x, e.clientY - at.y) < 6) tapAt(e.clientX, e.clientY, true); at = null; }); }
+if (tui) canvas.addEventListener('touchstart', e => {
+  e.preventDefault(); padLast = false;
+  if (tui.typing) { document.activeElement.blur(); return; }
+  if (started && closePanels()) return;   // the garden, touched beside a panel, puts the panel away
   for (const t of e.changedTouches) {
-    const o = touches.get(t.identifier); if (!o) continue;
+    const o = { type: t.clientX < innerWidth / 2 && ![...touches.values()].some(q => q.type === 'move') ? 'move' : 'look', x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, tx: t.clientX, ty: t.clientY, far: 0, t0: performance.now(), v: null };
+    touches.set(t.identifier, o); if (o.type === 'move' && started && !spaceOn) o.v = tui.stick(o);
+  }
+}, { passive: false });
+if (tui) canvas.addEventListener('touchmove', e => {
+  e.preventDefault(); if (!started) return;
+  for (const t of e.changedTouches) {
+    const o = touches.get(t.identifier); if (!o) continue; o.far = Math.max(o.far, Math.hypot(t.clientX - o.tx, t.clientY - o.ty));
     if (spaceOn) {   // out in space: one finger turns the view round the bubble, two pinch nearer or farther
       if (touches.size >= 2) { const [a, b] = [...touches.values()], d0 = Math.hypot(a.x - b.x, a.y - b.y); o.x = t.clientX; o.y = t.clientY; const d1 = Math.hypot(a.x - b.x, a.y - b.y);
         if (d0 > 8 && d1 > 8) orbit.dist = Math.max(150, Math.min(620, orbit.dist * d0 / d1)); orbit.idle = 0; continue; }
-      orbitBy((t.clientX - o.x) * 2.2, (t.clientY - o.y) * 2.2); o.x = t.clientX; o.y = t.clientY; continue; }
-    if (o.type === 'look') { const k = 0.0055 * lookK(); yaw -= (t.clientX - o.x) * k; pitch -= (t.clientY - o.y) * k; pitch = Math.max(-1.45, Math.min(1.35, pitch)); }
-    o.x = t.clientX; o.y = t.clientY; if (tui && o.type === 'move') tui.stick(o);
+      lookBy(t.clientX - o.x, t.clientY - o.y); o.x = t.clientX; o.y = t.clientY; continue; }
+    const dx = t.clientX - o.x, dy = t.clientY - o.y; o.x = t.clientX; o.y = t.clientY;
+    if (o.type === 'move') { o.v = tui.stick(o); continue; }
+    const L = walling.busy && walling.holding ? [...touches].filter(([, q]) => q.type === 'look') : [];
+    if (L.length < 2) { pair.key = ''; lookBy(dx, dy); }
   }
+  if (walling.busy && walling.holding) { const L = [...touches].filter(([, q]) => q.type === 'look'); if (L.length > 1) twoFingers(L[0][0], L[0][1], L[1][0], L[1][1]); }
 }, { passive: false });
 const endTouch = e => {
   for (const t of e.changedTouches) {
-    const o = touches.get(t.identifier);
-    if (o) {
-      const quick = performance.now() - o.t0 < 260 && Math.hypot(o.x - o.x0, o.y - o.y0) < 14, now = performance.now();
-      if (o.type === 'move' && !spaceOn && now - o.t0 < 320 && o.y0 - o.y > 40 && Math.abs(o.x - o.x0) < o.y0 - o.y && jumpY === 0) jumpV = JUMP_V;   // a quick flick up on the walking side: jump
-      const hit = quick && !spaceOn ? pickVoid(o.x0 / innerWidth * 2 - 1, -(o.y0 / innerHeight * 2 - 1)) : null;
-      if (hit) { collapseVoid(hit); lastTap = 0; }
-      else if (quick && !spaceOn && planter.tap(o.x0 / innerWidth * 2 - 1, -(o.y0 / innerHeight * 2 - 1))) lastTap = 0;
-      else if (quick && !spaceOn) { if (now - lastTap < 380) { openVoid(); lastTap = 0; } else lastTap = now; }
-    }
-    if (tui && o && o.type === 'move') tui.stick(null);
-    touches.delete(t.identifier);
+    const o = touches.get(t.identifier); if (!o) continue; touches.delete(t.identifier); pair.key = '';
+    if (o.type === 'move') tui.stick(null);
+    if (e.type !== 'touchend' || !started || spaceOn) continue;
+    if (performance.now() - o.t0 < 260 && o.far < 14) tapAt(o.tx, o.ty, o.type === 'look');
   }
+  if (A.ctx && A.on && A.ctx.state !== 'running') A.ctx.resume();   // (a call, or another app, had the sound: it comes back with the next touch)
 };
-canvas.addEventListener('touchend', endTouch); canvas.addEventListener('touchcancel', endTouch);
+if (tui) { canvas.addEventListener('touchend', endTouch); canvas.addEventListener('touchcancel', endTouch); addEventListener('blur', () => { touches.clear(); tui.stick(null); }); }
 
 // ------------------------------------------------------------------ collapsing a void: Hawking evaporation, hugely sped up
 // A black hole radiates as a body at T = hbar c^3 / (8 pi G M k): the smaller it gets, the hotter and brighter. Losing mass at
@@ -1402,7 +1484,7 @@ function collapseVoid(v, self = false) {
 let firstCollapse = false, firstSelf = false, waterAt = 0; const _wormV = new THREE.Vector3();
 function junkArrived(o) {
   const d = Math.hypot(player.x - junk.hole.x, player.z - junk.hole.z);
-  if (started && d < 60) setHint(`${o.icon ? o.icon + ' ' : ''}${o.name} came through the wormhole: ${[o.guns ? (o.guns === 1 ? 'a gun, by the heap (Q picks it up)' : `${o.guns} guns, by the heap (Q picks one up)`) : '', o.tools ? `a sextant, by the heap (${isTouch ? '“sextant”' : 'N'} picks it up)` : '', o.whole ? (o.whole === 1 && !o.pieces ? 'in one piece' : `${o.whole} whole`) : '', o.pieces ? `${o.pieces} pieces` : ''].filter(Boolean).join(', ')}`, 6000);
+  if (started && d < 60) setHint(`${o.icon ? o.icon + ' ' : ''}${o.name} came through the wormhole: ${[o.guns ? (o.guns === 1 ? `a gun, by the heap${isTouch ? '' : ' (Q picks it up)'}` : `${o.guns} guns, by the heap (Q picks one up)`) : '', o.tools ? `a sextant, by the heap (${isTouch ? '“sextant”' : 'N'} picks it up)` : '', o.whole ? (o.whole === 1 && !o.pieces ? 'in one piece' : `${o.whole} whole`) : '', o.pieces ? `${o.pieces} pieces` : ''].filter(Boolean).join(', ')}`, 6000);
   if (!A.ctx || !A.on || !A.noise) return;   // a rush down from high to low, louder the nearer you are
   const ac = A.ctx, t0 = ac.currentTime, v = Math.min(1, 14 / Math.max(6, d)), s = ac.createBufferSource(); s.buffer = A.noise; s.loop = true;
   const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.2; f.frequency.setValueAtTime(2400, t0); f.frequency.exponentialRampToValueAtTime(160, t0 + 2.6);
@@ -1452,7 +1534,7 @@ function openVoid() {
   const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const p = player.clone().addScaledVector(f, 6 + 4 * k); p.y = Math.max(2.3, 1.4 + 1.3 * k);
   if (Math.hypot(p.x, p.z) > 90) return;
-  for (const v of voidSlots) if (v && v.pos.distanceTo(p) < 3 + 2 * (k + v.k)) return;
+  for (const v of voidSlots) if (v && v.pos.distanceTo(p) < 3 + 2 * (k + v.k)) { setHint('too near another void there · look some other way and try again', 3000); return; }
   let slot = voidSlots.findIndex((v, i) => !v && !reformQ.some(r => r.slot === i));
   if (slot < 0) { // reuse the oldest void you made, else the farthest sleeping one
     let best = -1, score = -1e9;
@@ -1482,12 +1564,22 @@ $('enter').addEventListener('click', () => enterGarden());
 // the first time in, the story so far plays before the garden does (film.js); after that only when asked for
 function playFilm(then) {
   if (!film || film.active) { if (then) then(); return; }
+  if (sideways(() => playFilm(then))) return;
   $('intro').classList.add('gone'); initAudio(); if (A.ctx && A.ctx.state === 'suspended') A.ctx.resume();
   if (A.master) A.master.gain.setTargetAtTime(0, A.ctx.currentTime, 0.4);   // the garden's own sound waits outside
   film.play(() => { if (A.master) A.master.gain.setTargetAtTime(A.on ? 0.55 : 0, A.ctx.currentTime, 1.2); if (then) then(); else if (!started) $('intro').classList.remove('gone'); });
 }
+/** A phone held upright: asked to turn on its side before f() goes ahead (true: it is waiting for that). This is still inside the tap, which is
+ *  when a phone lets sound start; and an Android phone, which can be turned by the page, is (full screen, which it wants for that). */
+function sideways(f) {
+  if (!tui || !tui.needTurn(f)) return false;
+  initAudio(); if (A.ctx && A.ctx.state === 'suspended') A.ctx.resume();
+  if (fsOk && !fsEl() && screen.orientation && screen.orientation.lock) { try { const r = document.documentElement, p = (r.requestFullscreen || r.webkitRequestFullscreen).call(r, { navigationUI: 'hide' }); if (p && p.then) p.then(() => screen.orientation.lock('landscape')).catch(() => {}); } catch (e) { /* the card is up, and says what to do */ } }
+  return true;
+}
 function enterGarden(then) {
   if (started || (film && film.active)) return;
+  if (sideways(() => enterGarden(then))) return;
   if (film && (QS.has('film') || (!film.seen && !TEST && !QS.has('nofilm'))) && !enterGarden.shown) { enterGarden.shown = true; playFilm(() => enterGarden(then)); return; }
   started = true; $('intro').classList.add('gone'); $('hud').classList.add('on');
   initAudio(); setSound(true); tryLock();
@@ -1527,12 +1619,13 @@ const dilJS = (x, y, z) => { let s = 0; for (const v of voidSlots) if (v) s += v
 const fmtDur = d => { d = Math.abs(d); if (d < 1) return `${Math.round(d * 24)} h`; if (d < 60) return `${Math.round(d)} days`; if (d < 730) return `${(d / 30.4).toFixed(1)} months`; return `${(d / 365).toFixed(1)} years`; };
 function refreshSeasonUI() {
   const d = calDoy(), yr = Math.floor(d / 365) + 1;
-  $('dLabel').textContent = `${doyLabel(d)} · yr ${yr}`; $('bSpeed').textContent = S.seasonRate > 0 ? rateLbl(S.seasonRate) : 'season: paused'; drawer && drawer.sync('seasonRate'); drawer && drawer.sync('dayOfYear');
+  $('dLabel').textContent = `${doyLabel(d)} · yr ${yr}`; $('bSpeed').textContent = S.seasonRate > 0 ? rateLbl(S.seasonRate) : isTouch ? 'paused' : 'season: paused'; drawer && drawer.sync('seasonRate'); drawer && drawer.sync('dayOfYear');
   if (document.activeElement !== $('dSlider')) $('dSlider').value = ((Math.floor(d) % 365) + 365) % 365;
 }
 $('bSpeed').addEventListener('click', e => { e.stopPropagation(); const i = SPEEDS.findIndex(p => p > S.seasonRate + 1e-6); S.seasonRate = i < 0 ? 0 : SPEEDS[i]; refreshSeasonUI(); hands && hands.recenter('seasonRate'); if (S.seasonRate === REAL_TIME) setHint('seasons at real time · “make it now” in settings sets today’s date, sky and weather too', 7000); else if (S.seasonRate === 1) setHint('seasons running · near a void, time slows: its plants fall behind the calendar', 7000); });
 $('dSlider').addEventListener('input', e => { e.stopPropagation(); jumpToDoy(parseFloat(e.target.value)); hands && hands.recenter('dayOfYear'); });
 for (const ev of ['mousedown', 'touchstart']) $('dSlider').addEventListener(ev, e => e.stopPropagation(), { passive: true });
+if (isTouch) $('bReplant').textContent = 'replant';
 $('bReplant').addEventListener('click', e => { e.stopPropagation(); garden.seasons.replant(); setHint('replanted · they will fill in over about three years', 6000); });
 addEventListener('keydown', e => {
   if (!started) return;
@@ -1551,7 +1644,7 @@ function garderDate() {   // the garden's calendar date (it sets the sun's heigh
 }
 function refreshTimeUI() {
   const d = garderDate();
-  $('bTime').textContent = timeMode === 'night' ? 'time: night' : (timeMode === 'live' ? 'live · ' : 'set · ') + fmtTime(d);
+  $('bTime').textContent = timeMode === 'night' ? (isTouch ? 'night' : 'time: night') : (timeMode === 'live' ? 'live · ' : 'set · ') + fmtTime(d);
   if (timeMode !== 'manual') $('tSlider').value = d.getHours() + d.getMinutes() / 60;
   if (drawer && drawer.isOpen) { drawer.sync('hour'); drawer.sync('timeMode'); drawer.sync('skyInfo'); }
 }
@@ -1803,6 +1896,11 @@ const SETTINGS = [
   { id: 'gfxPending', tab: 'gfx', label: '', kind: 'info', get: () => gfxPending(G).length ? `${gfxPending(G).map(k => k === 'detail' ? 'planting detail' : k === 'wood' ? 'the wood' : k).join(' and ')} will change when the page reloads` : 'the garden is built at these settings' },
   { id: 'gfxReload', tab: 'gfx', label: 'Reload now', kind: 'action', set: () => location.reload() },
 ];
+if (isTouch) {   // by touch: no keys in what is written there (their ids, which Invisible Hands goes by, are the same)
+  const T = { keysInfo: { group: 'By touch' }, brodie: { note: 'the garden, only small: company, and lessons · tap him to talk' }, spaceView: { note: 'step outside the bubble and watch it go. One finger circles it, two come nearer' }, gfxFps: { note: '' },
+    fullScreen: { note: document.fullscreenEnabled || document.webkitFullscreenEnabled ? 'also in the menu' : 'on an iPhone the garden fills the screen when it is opened from your Home Screen: this shows how' }, fullStart: { note: 'with your first touch each visit (a browser only goes full screen at a touch)' } };
+  for (const c of SETTINGS) { c.label = c.label.replace(/ \([A-Z]\)/, ''); if (T[c.id]) Object.assign(c, T[c.id]); }
+}
 function setPlace(lat, lon, name = '') { S.lat = Math.max(-90, Math.min(90, lat)); S.lon = ((lon + 540) % 360) - 180; S.place = name; save(); for (const id of ['lat', 'lon', 'skyInfo', 'hour']) drawer && drawer.sync(id); refreshTimeUI(); pullWeather(); }
 function useMyLocation() {
   if (!navigator.geolocation) { setHint('this browser cannot share a location · type the latitude and longitude instead', 6000); return; }
@@ -1879,7 +1977,7 @@ try {
 for (const c of SETTINGS) if (c.hands && hands) c.onHand = () => hands.recenter(c.id);
 const handsIcon = size => { try { return IH.icon({ size }); } catch (e) { return null; } };
 drawer = createDrawer({
-  tabs: [{ id: 'garden', label: 'Garden' }, { id: 'wall', label: 'Wall', intro: 'A dry stone wall goes round the garden where the pegs and strings are: 92 lengths of about three metres. Walk up to one from the field side and press B. Your suit brings the stone and lifts what you point at; you choose each stone, turn it, and set it. Foundations first, long way into the wall; two faces leaning in to the strings; every joint crossed by the stone above; hearting packed in the middle; through stones across at half height; copes on edge along the top. Finished stints are kept in this browser.' },
+  tabs: [{ id: 'garden', label: 'Garden' }, { id: 'wall', label: 'Wall', intro: 'A dry stone wall goes round the garden where the pegs and strings are: 92 lengths of about three metres. Walk up to one from the field side and ' + (isTouch ? 'tap “build this length of wall”' : 'press B') + '. Your suit brings the stone and lifts what you point at; you choose each stone, turn it, and set it. Foundations first, long way into the wall; two faces leaning in to the strings; every joint crossed by the stone above; hearting packed in the middle; through stones across at half height; copes on edge along the top. Finished stints are kept in this browser.' },
     { id: 'voids', label: 'Voids' }, { id: 'light', label: 'Light' }, { id: 'gfx', label: 'Graphics' },
     { id: 'hands', label: 'Hands', icon: handsIcon(12), intro: 'Invisible Hands lets another app, or the console on a phone, move this garden’s controls over the internet, and read its light and clocks back. Controls with the mark can be moved. Start a room, then open the console with the same room.' }],
   controls: SETTINGS, tag: hands ? id => hands.tag(id) : null,
@@ -1888,7 +1986,7 @@ drawer = createDrawer({
 // your garden kept online, and a room's (worlds.js; ?noworlds keeps to this browser only)
 // guns (arms.js): from the Shred Hole's Arsenal, through the wormhole
 { let trunkList = null;
-  arms = createArms({ scene, camera, std: garden.P.std, oak: assets.models.bridge || null, heightAt, blocked: (x, z) => garden.blocked(x, z), walling, body,
+  arms = createArms({ isTouch, scene, camera, std: garden.P.std, oak: assets.models.bridge || null, heightAt, blocked: (x, z) => garden.blocked(x, z), walling, body,
     trees: () => { if (!trunkList) trunkList = garden.trees.map(T => ({ x: T.x, z: T.z, r: T.r, gy: T.gy, top: T.cy + T.B }));
       const mine = garden.arbor ? garden.arbor.trees.map(t => ({ x: t.x, z: t.z, r: t.S.r, gy: t.gy, top: t.H, id: t.id })) : []; return mine.length ? trunkList.concat(mine) : trunkList; },
     arborTree: id => { const t = garden.arbor && garden.arbor.trees.find(t => t.id === id); return t && { wood: t.wood, leaves: t.leaves, x: t.x, z: t.z, gy: t.gy, H: t.H }; },
@@ -1925,12 +2023,12 @@ nav = createNav({ scene, camera, cat: starCat ? starCat.d : null, skyM: () => _s
   onNeed: () => { if (sphere) sphere.say('No sextant yet, brody. The Shred Hole can fabricate one: it’s on the Instruments shelf. Send it through and it lands by the heap.'); else setHint('no sextant yet · the Shred Hole fabricates one (its Instruments shelf) and sends it through the wormhole', 7000); },
   onFix: f => { if (!sphere) return; sphere.say(f.first ? 'BRODY. You did it. We know where we are. First nav system: back online.' : f.grade === 'fine' ? 'That’s a navigator’s fix, brody. Clean.' : f.good ? 'Solid fix, brody.' : f.grade === 'wrong' ? 'Those don’t line up, brody. One of them’s the wrong star, I reckon.' : 'Close, brody. Climb higher and let the bubble settle: it’ll tighten up.'); } });
 // Brodie (sphere.js): the garden in a glass ball at your shoulder, for company and lessons
-sphere = createSphere({ scene, camera, layout,
+sphere = createSphere({ isTouch, scene, camera, layout,
   arborTrees: () => garden.arbor ? garden.arbor.trees.map(t => ({ x: t.x, z: t.z, H: t.H })) : [], heap: () => ({ x: junk.heap.x, z: junk.heap.z }),
   on: () => S.brodie !== false && !QS.has('nobrodie'), chatter: () => S.brodieChat ?? 1, voice: () => S.brodieVoice || 'off', audio: () => A, robot: () => S.brodieRobot ?? 0.5,
   ownKey: () => { try { return localStorage.getItem('gd.brodie.key') || ''; } catch (e) { return ''; } },
   chatUrl: QS.get('sphere') || window.GD_SPHERE || 'https://garden-sphere.samuelling.workers.dev',
-  state: () => ({ started, x: player.x, z: player.z, gy: heightAt(player.x, player.z), yaw, jumpY, selfView, hour: parseFloat($('tSlider').value) || 12,
+  state: () => ({ started, touch: isTouch && !(pad.connected && padLast), x: player.x, z: player.z, gy: heightAt(player.x, player.z), yaw, jumpY, selfView, hour: parseFloat($('tSlider').value) || 12,
     planterOpen: !!planter.open, planterArmed: !!planter.armed, planted: planter.count, wallBusy: !!walling.busy, wallFree: !!(walling.active && walling.active.free), holding: !!walling.holding, wall: walling.lesson, rack: walling.rackAt, pad: pad.connected && padLast ? { n: pad.names(), ps: pad.kind === 'ps' } : null,
     climbH: climb ? climb.h : null, armed: !!(arms && arms.armed), fired: arms ? arms.fired : 0, aiming: arms ? arms.aiming : 0, reloading: !!(arms && arms.reloading), down: !!(arms && arms.down),
     sextant: !!(nav && nav.have), sextantOut: !!(nav && nav.out), scope: nav ? nav.raised : 0, sights: nav ? nav.sights.length : 0, sightStars: nav ? new Set(nav.sights.map(q => q.name)).size : 0, navFixes: nav ? nav.fixes.length : 0,
@@ -1974,7 +2072,7 @@ function update(dt, t) {
   if (!padmapSeen) padmapFirst();
   if (padcur) { if (padcur.on) padcur.update(dt, pd.mag > 0 ? pd.mx * pd.mag : 0, pd.mag > 0 ? -pd.mz * pd.mag : 0, pd.ly); else if (padLast && !(padmap && padmap.isOpen) && ((drawer && drawer.isOpen) || (multi && multi.isOpen))) padcur.open(); }
   if (started && !spaceOn) {
-    for (const o of touches.values()) if (o.type === 'move') { mx += (o.x - o.x0) / 110; mz -= (o.y - o.y0) / 110; }
+    for (const o of touches.values()) if (o.v) { mx += o.v.x; mz += o.v.y; }   // the thumb's stick
     if (pd.mag > 0 && !(help && help.isOpen) && !(padmap && padmap.isOpen) && !(padcur && padcur.on)) { mx += pd.mx * pd.mag; mz += pd.mz * pd.mag; }
   }
   // the controller's right stick looks (and turns the space view; its triggers bring that nearer and farther)
@@ -2107,7 +2205,8 @@ function update(dt, t) {
     if (rate > 0 && (t * 4 | 0) !== ((t - dt) * 4 | 0)) { refreshSeasonUI(); }
     const gap = gardenDays - yourDays, show = playerF < 0.985 || gap > 0.5, el = $('dil');
     el.style.opacity = show ? 1 : 0;
-    if (show) el.innerHTML = `time here runs at <b>${Math.round(playerF * 100)}%</b>${rate ? ` · the garden runs <b>${(1 / playerF).toFixed(playerF < 0.5 ? 1 : 2)}×</b> for you` : ''}${gap > 0.5 ? `<br>you are ${fmtDur(gap)} younger than the garden` : ''}`;
+    if (show && isTouch) el.innerHTML = playerF < 0.985 ? `time<br><b>${Math.round(playerF * 100)}%</b>` : '';
+    else if (show) el.innerHTML = `time here runs at <b>${Math.round(playerF * 100)}%</b>${rate ? ` · the garden runs <b>${(1 / playerF).toFixed(playerF < 0.5 ? 1 : 2)}×</b> for you` : ''}${gap > 0.5 ? `<br>you are ${fmtDur(gap)} younger than the garden` : ''}`;
   }
 
   // uniforms
@@ -2152,13 +2251,14 @@ function update(dt, t) {
   }
 }
 
-addEventListener('keydown', e => { if (e.code === 'KeyV' && e.shiftKey && !e.metaKey && !e.ctrlKey && started && !walling.busy) { selfView = !selfView; setHint(selfView ? 'seeing yourself · Shift+V to go back behind your eyes' : 'back behind your eyes', 3000); return; }
+addEventListener('keydown', e => { if (e.code === 'KeyV' && e.shiftKey && !e.metaKey && !e.ctrlKey && started && !walling.busy) { selfView = !selfView; if (!isTouch) setHint(selfView ? 'seeing yourself · Shift+V to go back behind your eyes' : 'back behind your eyes', 3000); return; }
   if (e.code === 'KeyF' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { if (!e.repeat) toggleFull(); return; } if (e.code === 'KeyF' && e.shiftKey && !e.metaKey && !e.ctrlKey) { showFps = !showFps; if (!showFps) $('title').textContent = 'GARDEN OF DELIGHT'; drawer && drawer.sync('gfxFps'); } });
 let lastDraw = 0, FIXED_DT = null, holdLoop = false;
 let selfView = false, selfAng = 2.5, selfDist = 3.4, deathCam = null, filmCam = null; const _selfT = new THREE.Vector3();
 function frame(once) {
   if (holdLoop && once !== true) { requestAnimationFrame(frame); return; }
   filmCam = null; if (film && film.active) { const own = film.frame(); filmCam = film.cam; if (own) { if (once !== true) requestAnimationFrame(frame); return; } }   // the story so far: some of its shots are its own; for the rest it says where the game's camera is
+  if (tui && tui.turning && once !== true) { const now = performance.now(); if (now - lastDraw < 160) { requestAnimationFrame(frame); return; } lastDraw = now; }   // (a phone held upright, asked to turn: no need to hurry behind the card)
   if (G.fpsCap && once !== true) { const now = performance.now(); if (now - lastDraw < 1000 / G.fpsCap - 3) { requestAnimationFrame(frame); return; } lastDraw = now; }
   const rawDt = FIXED_DT != null ? (clock.elapsedTime += FIXED_DT, FIXED_DT) : clock.getDelta(), dt = Math.min(rawDt, 0.05), t = clock.elapsedTime;
   U.uTime.value = t;
@@ -2215,7 +2315,7 @@ function setSpaceView(on, quiet) {
   on = !!on; if (on === spaceOn || !started) return; spaceOn = on;
   if (introTimer) { clearTimeout(introTimer); introTimer = 0; } if (!quiet) flyIn = 2.6;
   $('aim').style.visibility = on ? 'hidden' : ''; if (bSpace) bSpace.textContent = on ? 'back inside' : 'space view';
-  if (!quiet) setHint(on ? (isTouch ? 'drag to circle the bubble · pinch to come nearer · “back inside” returns' : 'drag to circle the bubble · wheel comes nearer · Z returns') : 'back in your own eyes', 7000);
+  if (!quiet && (on || !isTouch)) setHint(on ? (isTouch ? 'drag to circle the bubble · spread two fingers to come nearer' : 'drag to circle the bubble · wheel comes nearer · Z returns') : 'back in your own eyes', 7000);
   drawer && drawer.sync('spaceView'); hands && hands.recenter && hands.recenter('spaceView');
 }
 const _spR = new THREE.Vector3(), _spF = new THREE.Vector3(), _spT = new THREE.Vector3();
@@ -2265,7 +2365,7 @@ function toggleFull(on = !fsEl()) {
   const root = document.documentElement;
   if (!fsOk) {   // an iPhone has no full screen for a page; a frame may not be allowed it
     if (window.top !== window) { try { window.open(location.href, '_blank'); } catch (e) {} setHint('this frame is not allowed full screen: the garden has opened in its own tab, where it is', 7000); }
-    else setHint('full screen is not available in this browser · on an iPhone: Share → Add to Home Screen opens the garden with no browser around it', 8000);
+    else if (homeCard) homeCard.open(); else setHint('full screen is not available in this browser', 5000);
     return;
   }
   try {
@@ -2273,6 +2373,7 @@ function toggleFull(on = !fsEl()) {
     else { const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (p && p.catch) p.catch(() => {}); }
   } catch (e) { setHint(fsOk ? 'this browser would not go full screen here' : 'full screen is not available here (on an iPhone: Share → Add to Home Screen opens it without the browser around it)', 6000); }
 }
+if (isTouch && !onItsOwn()) { const b = $('fullB'); b.hidden = false; b.addEventListener('click', e => { e.stopPropagation(); toggleFull(); }); }   // (on the title page too, by touch)
 const bFull = document.createElement('button'); bFull.id = 'bFull'; bFull.textContent = 'full screen'; bFull.title = 'full screen (F)';
 bFull.addEventListener('click', e => { e.stopPropagation(); toggleFull(); });
 $('bSettings').before(bFull);
@@ -2313,19 +2414,19 @@ function stepWalling(dt, t) {
   if (sphere) sphere.update(dt);
   { const near = started && !spaceOn && !walling.busy && Math.hypot(player.x - junk.heap.x, player.z - junk.heap.z) < 16;   // at the wormhole's clearing: a way to the Shred Hole
     if (near !== shredNear) { shredNear = near; shredB.style.opacity = near ? 1 : 0; shredB.style.pointerEvents = near ? 'auto' : 'none'; if (near && !shredB.dataset.told) { shredB.dataset.told = 1; setHint('the junk comes from the Shred Hole: shred something there and it falls through this wormhole', 6000); } } }
-  walling.idle = started && !spaceOn && !planter.armed && !planter.open && !walling.busy && (document.pointerLockElement === canvas || window.__forceIdle) && !(drawer && drawer.isOpen);   // (__forceIdle: headless tests have no pointer lock)
+  walling.idle = started && !spaceOn && !planter.armed && !planter.open && !walling.busy && (document.pointerLockElement === canvas || isTouch || padAim || window.__forceIdle) && !(drawer && drawer.isOpen);   // (__forceIdle: headless tests have no pointer lock)
   if (body && body.enabled) { const a = walling.busy ? walling.aim(_aimW) : null; body.setWork(walling.busy, a); body.palm(walling.hand); body.setGesture(walling.busy ? walling.gesture : null); body.point(planter.armed && !planter.open ? 1 : 0);
     body.tune.paneX = Math.max(0.02, Math.min(0.2, 0.42 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect - 0.12)); }   // keep the console inside a narrow window
   else walling.hand.set(0.22, -0.3, -0.45).applyMatrix4(camera.matrixWorld);
   walling.update(dt, t, player.x, player.z);
   if (multi) multi.update(dt, t, { x: player.x, z: player.z, gy: heightAt(player.x, player.z) + jumpY, yaw, pitch, arm: nav && nav.out ? 'sextant' : arms ? arms.held : '', down: arms ? arms.down : false, climb: climb ? [climb.T.x, climb.T.z, climb.T.r(climb.h + 1)] : null, work: walling.busy, aim: walling.busy ? walling.aim(_mpAim) : null, gesture: walling.busy ? walling.gesture : null, point: planter.armed && !planter.open ? 1 : 0, hold: walling.net.holdState(), emote: body ? body.emoting : null, st: stance });
   { const ih = walling.idleHover, key = ih ? (ih.name || ih.cls) : '';
-    if (key !== idleKey) { idleKey = key; if (ih) setHint(`${ih.name ? ih.name.toLowerCase() + ' · ' + (ih.kg < 10 ? ih.kg.toFixed(1) : ih.kg.toFixed(0)) + ' kg' : 'fieldstone · ' + ih.cls} · click to lift it (${ih.site != null ? (ih.free ? 'your free build here opens again' : `stint ${ih.site + 1} opens again as you left it`) : 'building starts here'})${ih.junk ? ' · X vaporizes it' : ''}`, 5000); } }
+    if (key !== idleKey) { idleKey = key; if (ih && !isTouch) setHint(`${ih.name ? ih.name.toLowerCase() + ' · ' + (ih.kg < 10 ? ih.kg.toFixed(1) : ih.kg.toFixed(0)) + ' kg' : 'fieldstone · ' + ih.cls} · click to lift it (${ih.site != null ? (ih.free ? 'your free build here opens again' : `stint ${ih.site + 1} opens again as you left it`) : 'building starts here'})${ih.junk ? ' · X vaporizes it' : ''}`, 5000); } }
   if (!walling.busy && t - wallPromptAt > 0.5) { wallPromptAt = t;
     const st = started ? walling.nearest(player.x, player.z) : null, id = st ? st.id : -1;
-    if (id !== wallPrompt) { wallPrompt = id; if (st) { const k = isTouch ? 'build ▦' : 'B'; setHint(st.state === 'paused' ? `${k} · take up stint ${id + 1} again` : `${k} · build this length of wall (stint ${id + 1} of ${walling.stints.length})`, 7000); } } }
-  wallKeysEl.style.opacity = walling.busy && !(drawer && drawer.isOpen) ? 0.85 : 0;
-  if (!isTouch && walling.busy) { const fr = !!(walling.active && walling.active.free), h = pad.connected && padLast ? padLegend(fr) : fr ? FREE_KEYS_HTML : WALL_KEYS_HTML; if (wallKeysEl._h !== h) wallKeysEl.innerHTML = wallKeysEl._h = h; }
+    if (id !== wallPrompt) { wallPrompt = id; if (st && !isTouch) setHint(st.state === 'paused' ? `B · take up stint ${id + 1} again` : `B · build this length of wall (stint ${id + 1} of ${walling.stints.length})`, 7000); } }
+  wallKeysEl.style.opacity = walling.busy && !(drawer && drawer.isOpen) && (!isTouch || (pad.connected && padLast)) ? 0.85 : 0;
+  if (walling.busy) { const fr = !!(walling.active && walling.active.free), h = pad.connected && padLast ? padLegend(fr) : fr ? FREE_KEYS_HTML : WALL_KEYS_HTML; if (wallKeysEl._h !== h) wallKeysEl.innerHTML = wallKeysEl._h = h; }
   if (body && (wallDirty || (walling.busy && t - consoleAt > 0.2))) { wallDirty = false; consoleAt = t; drawConsole(); drawer && drawer.sync && drawer.sync('wallInfo'); }
 }
 const CLS_NAME = { foundation: 'FOUNDATION', builder: 'BUILDER', through: 'THROUGH', cope: 'COPE', hearting: 'HEARTING', pinning: 'PIN' };
@@ -2341,14 +2442,14 @@ function drawConsole() {
   g.textAlign = 'right'; g.fillStyle = dim; g.font = F(22); g.fillText(a && a.free ? `${a.count} STONE${a.count === 1 ? '' : 'S'}` : `${st.done} BUILT`, w - 30, 50); g.textAlign = 'left';
   g.fillStyle = faint; g.fillRect(30, 66, w - 60, 2); g.fillStyle = dim; for (let i = 0; i <= 29; i++) g.fillRect(30 + (w - 62) * i / 29, 66, 2, i % 5 === 0 ? 9 : 5);
   let key = a ? `${a.id}` : 'idle';
-  if (!a) { g.fillStyle = dim; g.font = F(30); g.fillText('B  BEGIN A STINT', 30, 132); }
+  if (!a) { g.fillStyle = dim; g.font = F(30); g.fillText(isTouch ? 'BEGIN A STINT' : 'B  BEGIN A STINT', 30, 132); }
   else if (a.delivering < 1) { key += 'bring'; g.fillStyle = cy; g.font = F(36); g.fillText('BRINGING STONE', 30, 130);
     for (let i = 0; i < 29; i++) { g.fillStyle = i / 29 < a.delivering ? cy : faint; g.fillRect(30 + i * 20, 152, 15, 16); } }
   else {
     const o = a.held || a.hover; key += o ? `${a.held ? 'h' : 'o'}${o.cls}${o.name || ''}${o.kg != null ? o.kg.toFixed(1) : ''}` : 'none';
     if (o) { const label = o.name ? o.name.toUpperCase() : (CLS_NAME[o.cls] || o.cls); g.fillStyle = a.held ? '#ffffff' : cy; g.font = F(label.length > 14 ? 34 : 46); g.fillText(label.slice(0, 20), 30, 126);
       if (o.kg != null) { g.textAlign = 'right'; g.font = F(36); g.fillText(`${o.kg < 10 ? o.kg.toFixed(1) : o.kg.toFixed(0)}`, w - 74, 126); g.fillStyle = dim; g.font = F(22); g.fillText('KG', w - 30, 126); g.textAlign = 'left'; } }
-    else { g.fillStyle = dim; g.font = F(30); g.fillText(a.free && !a.count ? 'POINT AT A HEAP · N STONE' : 'POINT · CLICK LIFTS', 30, 122); }
+    else { g.fillStyle = dim; g.font = F(30); g.fillText(isTouch ? 'TAP A STONE TO LIFT IT' : a.free && !a.count ? 'POINT AT A HEAP · N STONE' : 'POINT · CLICK LIFTS', 30, 122); }
     // lift: how much of the suit's strength the stone is taking, in segments
     const e = a.held ? a.held.effort : 0; for (let i = 0; i < 29; i++) { g.fillStyle = i / 29 < e ? (i > 23 ? warn : cy) : faint; g.fillRect(30 + i * 20, 146, 15, 14); }
     const n = a.notes;
@@ -2375,7 +2476,6 @@ function padLegend(fr) { const N = pad.names(), k = pad.kind + (fr ? 'f' : 'w');
   const top = `${N[7]} lift · it hangs where you look · ${N[12]} ${N[13]} farther / nearer · ${N[4]} ${N[5]} turn · ${N[14]} tip · ${N[15]} roll (an eighth; ${N[6]} finer) · ${N[7]} ${fr ? 'lets go' : 'sets it down'}`;
   return padLegend[k] = fr ? `${top}<br>${N[2]} sticks it where the green line shows · shake it apart · ${N[6]}+${N[2]} unglue · ${N[10]} pass through · ${N[3]} more stone · ${N[6]}+${N[3]} take back · ${N[1]} put away · ${N[9]} every control`
     : `${top}<br>${N[11]} length into the wall · ${N[6]}+${N[11]} on edge · ${N[0]} bear down · ${N[10]} pass through · ${N[2]} hearting · ${N[3]} more stone · ${N[6]}+${N[3]} take back · ${N[1]} put away · ${N[6]}+${N[1]} twice finish<br>${N[9]} every control`; }
-if (isTouch) wallKeysEl.innerHTML = 'put the cross on a stone · lift / set picks it up and sets it down · hold turn to turn it · the pad has the rest';
 document.body.append(wallKeysEl);
 function wallSummary() {
   const st = walling.status(), left = walling.stints.filter(q => q.state === 'paused').length;
@@ -2387,7 +2487,7 @@ window.__umbra = { // debug handle
   walling, beginStint, orbit, space(on, at) { setSpaceView(on); if (at != null) spaceT = at; },
   startAudio() { initAudio(); return { ctx: !!A.ctx, meadow: !!A.meadow, tone: !!A.tone }; },
   uniforms: U, BROOK, junk, planter, camera, scene, glass, get rt() { return rt; }, refreshGlass(n = 6) { for (let i = 0; i < n; i++) glass.update(camera.position, probe, 0, true); return glass.ready; }, refreshEnv() { cubeHave = 0; for (let i = 0; i < 6; i++) renderEnv(1); return cubeHave; },
-  multi,
+  multi, tui, homeCard,
   selfie(on, ang = 2.5, dist = 3.4) { selfView = !!on; selfAng = ang; selfDist = dist; },
   /** For tests: run n frames at a fixed step, capturing the canvas every k-th (data URLs). */
   get pace() { return lastPace; }, get padContext() { return padMode(); },

@@ -105,16 +105,16 @@ export function createMulti(o) {
         <li><i style="background:${css(outfit.suit)}"></i><span>${esc(name || 'you')} <small>(you)</small></span></li>
         ${[...others.values()].map(p => `<li><i style="background:${css(p.outfit ? p.outfit.suit : [0.5, 0.5, 0.5])}"></i><span>${esc(p.name || '…')} <small>${p.peer ? (p.peer.path === 'direct' ? 'direct' : p.peer.path === 'relay' ? 'via relay, no voice' : 'connecting…') : ''}</small></span><button data-mute="${p.id}" title="mute or unmute their voice">${p.muted ? '🔇' : '🔊'}</button></li>`).join('')}
       </ul>
-      <label><input type="checkbox" id="mpHide" ${hideName ? 'checked' : ''}> hide my name from the others (H)</label>
+      <label><input type="checkbox" id="mpHide" ${hideName ? 'checked' : ''}> hide my name from the others${o.isTouch ? '' : ' (H)'}</label>
       <label><input type="checkbox" id="mpAll" ${hearAll ? 'checked' : ''}> hear everyone as if they were close</label>
       <label><input type="checkbox" id="mpSky" ${followSky ? 'checked' : ''}> share the sky (the room's clock and calendar)</label>
-      <label><input type="checkbox" id="mpOpen" ${micOpen ? 'checked' : ''}> open mic (otherwise hold \` or the mic button to talk)</label>
+      <label><input type="checkbox" id="mpOpen" ${micOpen ? 'checked' : ''}> open mic (otherwise ${o.isTouch ? 'hold the microphone by the menu' : 'hold \` or the mic button'} to talk)</label>
       <div class="row"><button class="act" data-a="leave">leave the room</button></div>`;
     el.innerHTML = `<button class="x" data-a="close" title="close">×</button><h2>Together</h2>
-      <h3>Your name</h3><input type="text" id="mpName" maxlength="16" placeholder="astronaut" value="${esc(name)}" autocomplete="off" spellcheck="false">
+      <h3>Your name</h3><input type="text" id="mpName" maxlength="16" placeholder="astronaut" value="${esc(name)}" autocomplete="off" spellcheck="false">${o.isTouch ? rm + `<div class="st">${esc(status)}</div>` : ''}
       <h3>Your suit</h3><div class="tops">${BODIES.filter(b => !b.soon).map(b => `<button data-body="${b.id}" aria-pressed="${(outfit.b || 'astro') === b.id}" title="${esc(b.note)}">${esc(b.name)}</button>`).join('')}</div>
       <h3>How you carry yourself</h3><div class="tops">${[['classic', 'by the rules']].concat((motionLib() ? motionLib().gaits : []).map(g => [g.id, g.name])).map(g => `<button data-gait="${g[0]}" aria-pressed="${(outfit.g || 'easy') === g[0]}">${esc(g[1])}</button>`).join('')}</div>
-      <h3>Gestures (keys 1-9, 0)</h3><div class="tops">${EMOTES.map(g => `<button data-emote="${g[0]}">${esc(g[1])}</button>`).join('')}</div>
+      <h3>Gestures${o.isTouch ? '' : ' (keys 1-9, 0)'}</h3><div class="tops">${EMOTES.map(g => `<button data-emote="${g[0]}">${esc(g[1])}</button>`).join('')}</div>
       <h3>Its colours</h3><div class="pre">${pre}</div>
       <h3>Suit colour</h3><div class="sw">${sw(SUITS, 'suit')}</div>
       <h3>Trim (joints, belt, boots)</h3><div class="sw">${sw(SUITS, 'trim')}</div>
@@ -122,7 +122,7 @@ export function createMulti(o) {
       <h3>Visor</h3><div class="sw">${sw(VISORS, 'visor')}</div>
       <h3>Glow</h3><div class="sw">${sw(GLOWS, 'glow')}</div>
       <h3>On the helmet</h3><div class="tops">${TOPS.map(t => `<button data-top="${t[0]}" aria-pressed="${(outfit.top || 'none') === t[0]}">${t[1]}</button>`).join('')}</div>
-      ${rm}<div class="st">${esc(status)}</div>`;
+      ${o.isTouch ? '' : `${rm}<div class="st">${esc(status)}</div>`}`;   // (by touch the room comes first: it is a long way down a small screen)
   }
   const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   el.addEventListener('input', e => {
@@ -354,6 +354,8 @@ export function createMulti(o) {
     if (on && !(await enableMic())) { pttDown = false; }
     applyMic();
   }
+  /** A finger on the microphone button (touchui.js): held, it is on while you hold it; tapped, on until tapped again. */
+  function touchMic(k) { if (k === 'down') { if (!micOpen) setTalk(true); } else if (k === 'up') setTalk(false); else { setTalk(false); setOpen(!micOpen); o.hint && o.hint(micOpen ? 'your microphone is on · tap it again to turn it off' : 'your microphone is off', 3000); } }
   async function setOpen(on) { micOpen = on; if (on && !(await enableMic())) micOpen = false; applyMic(); }
   function applyMic() {
     const live = !!room && (pttDown || micOpen);
@@ -447,7 +449,7 @@ export function createMulti(o) {
   }
 
   return {
-    open, close, toggle: () => (isOpen ? close() : open()), update, key, join,
+    open, close, toggle: () => (isOpen ? close() : open()), update, key, join, touchMic, get mic() { return micOpen ? 'open' : pttDown && micTrack && micTrack.enabled ? 'live' : 'off'; },
     get isOpen() { return isOpen; }, get inRoom() { return !!room; }, get code() { return code; }, get count() { return room ? others.size + 1 : 0; },
     get outfit() { return outfit; }, get synced() { return synced; }, get hideName() { return hideName; }, set hideName(v) { setHide(v); },
     /** Guns (arms.js): an event to everyone in the room; the others as they are drawn now: [{ id, x, gy, z, yaw, pitch, w (their gun), down, body }]. */
