@@ -15,6 +15,7 @@ import { loadMotion, EMOTES } from './motion.js';
 import { createGamepad } from './gamepad.js';
 import { createTouchUI } from './touchui.js';
 import { createHomeCard, onItsOwn } from './homescreen.js';
+import { createBarFold } from './safaribar.js';
 import { createMenu } from './menu.js';
 import { createDeskUI } from './deskui.js';
 import { load as loadGfx, save as saveGfx, PRESETS, pending as gfxPending } from './gfx.js';
@@ -81,6 +82,7 @@ renderer.setClearColor(0x000000, 1);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 document.body.prepend(renderer.domElement);
 const canvas = renderer.domElement;
+const bar = createBarFold();   // (Safari's, on an iPhone: gone with the first thumb that goes up)
 
 // scanned textures and models (about 12 MB), with progress on the entry button
 let assets;
@@ -1020,7 +1022,8 @@ function onResize() {
   garden.brook.setSize(innerHeight);
   makeRT(); lensMat.uniforms.tScene.value = rt.texture; lensMat.uniforms.tDepth.value = rt.depthTexture; lensMat.uniforms.tNear.value = farRT.texture; lensMat.uniforms.uRes.value.set(bufW, bufH); holeMat.uniforms.uPx.value.set(1 / bufW, 1 / bufH); lensMat.uniforms.tAO.value = aoRT2.texture; holeMat.uniforms.tDepth.value = rt.depthTexture;
 }
-addEventListener('resize', onResize);
+// (as its bar folds away Safari gives a row of sizes, and every one is a new set of buffers: there, wait for the last)
+let sizeT = 0; addEventListener('resize', () => { clearTimeout(sizeT); if (bar.here) sizeT = setTimeout(onResize, 150); else onResize(); });
 
 // ------------------------------------------------------------------ audio
 const A = { ctx: null, on: true };
@@ -1463,7 +1466,7 @@ function tapAt(x, y, right) {
 if (tui) { let at = null; canvas.addEventListener('mousedown', e => { at = started && !panelsUp().length ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; closePanels(); }, true);   // (first: what else a press does may close the panel it asks about)
   canvas.addEventListener('mouseup', e => { if (at && !spaceOn && performance.now() - at.t < 300 && Math.hypot(e.clientX - at.x, e.clientY - at.y) < 6) tapAt(e.clientX, e.clientY, true); at = null; }); }
 if (tui) canvas.addEventListener('touchstart', e => {
-  e.preventDefault(); padLast = false;
+  if (!bar.start(e)) e.preventDefault(); padLast = false;
   if (tui.typing) { document.activeElement.blur(); return; }
   if (started && closePanels()) return;   // the garden, touched beside a panel, puts the panel away
   for (const t of e.changedTouches) {
@@ -1472,7 +1475,7 @@ if (tui) canvas.addEventListener('touchstart', e => {
   }
 }, { passive: false });
 if (tui) canvas.addEventListener('touchmove', e => {
-  e.preventDefault(); if (!started) return;
+  if (!bar.move(e) && e.cancelable) e.preventDefault(); if (!started) return;
   for (const t of e.changedTouches) {
     const o = touches.get(t.identifier); if (!o) continue; o.far = Math.max(o.far, Math.hypot(t.clientX - o.tx, t.clientY - o.ty));
     if (spaceOn) {   // out in space: one finger turns the view round the bubble, two pinch nearer or farther
@@ -1487,6 +1490,7 @@ if (tui) canvas.addEventListener('touchmove', e => {
   if (walling.busy && walling.holding) { const L = [...touches].filter(([, q]) => q.type === 'look'); if (L.length > 1) twoFingers(L[0][0], L[0][1], L[1][0], L[1][1]); }
 }, { passive: false });
 const endTouch = e => {
+  bar.end(e);
   for (const t of e.changedTouches) {
     const o = touches.get(t.identifier); if (!o) continue; touches.delete(t.identifier); pair.key = '';
     if (o.type === 'move') tui.stick(null);

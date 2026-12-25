@@ -16,6 +16,9 @@
   html,body { height:100%; background:#000; overflow:hidden; color:var(--ink);
     font-family:'Cormorant Garamond',Georgia,serif; -webkit-user-select:none; user-select:none; }
   canvas { display:block; width:100vw; height:100vh; touch-action:none; cursor:crosshair; opacity:0; transition:opacity 2.6s ease; }
+  /* an iPhone, in Safari (src/safaribar.js): the page is a little taller than the screen, and behind everything on it, so that Safari has something to scroll and folds its bar away */
+  html.iph { height:auto; overflow-y:scroll; touch-action:pan-y; overscroll-behavior:none; } html.iph body { height:calc(100vh + 120px); overflow:visible; touch-action:pan-y; } html.iph body > canvas { position:fixed; left:0; top:0; touch-action:pan-y; }
+  #tall { position:fixed; left:0; top:0; width:0; height:100vh; height:100lvh; visibility:hidden; pointer-events:none; }
   body.ready canvas { opacity:1; }
   /* the title screen: the lettering stands to the left, the bubble (drawn live behind) to the right; on a tall screen, above and below */
   #intro { position:fixed; inset:0; display:flex; align-items:center; justify-content:flex-start; z-index:10; padding-left:min(7vw, 110px);
